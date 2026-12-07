@@ -1,9 +1,9 @@
 # STATUS
 
-## Current owner / last agent: Antigravity, 2026-12-07 16:47
+## Current owner / last agent: Antigravity, 2026-12-07 16:48
 
 ## NEXT ACTION
-Evaluate baselines on held-out test layouts (`python -m son.baselines`) to produce `results/tables/baselines.csv` (Phase F), then train PPO v2 across 5 seeds (Phase G).
+Train PPO v2 across 5 seeds (`42, 101, 202, 303, 404`) on CPU (`python -m son.train_ppo --all-seeds --steps 60000`) and evaluate vs baselines (Phase G).
 
 ## Phase table
 | Phase | Status | Artifact paths | Key numbers / notes |
@@ -14,13 +14,13 @@ Evaluate baselines on held-out test layouts (`python -m son.baselines`) to produ
 | C | DONE | `colab/hello_gpu.py`, `docs/colab_manual.md` | `google-colab-cli==0.8.1` works natively on Windows (`colab run --gpu T4 colab\hello_gpu.py` -> `DONE hello_gpu`) |
 | D | DONE | `data/gain_bank_seed*.npz`, `colab/build_gain_banks.py` | 8 gain banks generated on Colab T4 (83–95 outdoor UEs each; train: 42, 101–104; test: 201–203) |
 | E | DONE | `src/son/envs.py`, `docs/reward.md`, `tests/test_env.py` | `SonCompensationEnv` (36-dim obs w/ 9-dim failed mask, QoS+SINR+TP reward, multi-layout) passes `check_env` (`10 passed`) |
-| F | IN_PROGRESS | `src/son/baselines.py`, `results/tables/baselines.csv` | Running baselines on held-out test seeds 201–203 |
-| G | TODO | `src/son/train_ppo.py`, `models/ppo_v2_*.zip` | `src/son/train_ppo.py` prepared |
+| F | DONE | `src/son/baselines.py`, `results/tables/baselines.csv`, `results/tables/baselines.md` | Held-out (201–203) QoS outage: cell no_action 35.62% / greedy 28.08% / random2000 14.57%; site no_action 35.22% / greedy 29.99% / random2000 18.59% |
+| G | IN_PROGRESS | `src/son/train_ppo.py`, `models/ppo_v2_seed*.zip`, `results/figures/learning_curve_ppo_v2.png` | Training 5 PPO v2 seeds (60k steps each) on CPU |
 | H | TODO | `src/son/detector.py`, `src/son/closed_loop.py`, `models/fault_detector_v2.pkl` | - |
 | I | TODO | `README.md`, `docs/methodology.md`, `docs/results.md`, `scripts/run_all.ps1` | - |
 
 ## In-progress marker
-Phase F: running `.\.venv\Scripts\python.exe -m son.baselines` on held-out seeds `[201, 202, 203]`.
+Phase G: training PPO v2 across 5 seeds (`42, 101, 202, 303, 404`) at 60,000 timesteps each on CPU.
 
 ## Decisions
 1. Repo root is `C:\Users\Ezzat-PC\Desktop\Project` (files moved from `drive-download-20261207T132835Z-1-001/` into `data/`, `models/`, and `archive/original_notebooks/`).
