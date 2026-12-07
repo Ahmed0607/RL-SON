@@ -1,9 +1,9 @@
 # STATUS
 
-## Current owner / last agent: OpenCode-DeepSeek, 2026-12-07 18:59
+## Current owner / last agent: OpenCode-DeepSeek, 2026-12-07 21:41
 
 ## NEXT ACTION
-All phases A–I plus the optional SAC v3 comparison are DONE. Safe to present results or try further optional RL work (reward shaping, TD3, or a continuous tilt grid); do not tune on held-out layouts 201–203.
+Phase L: build 16 new training layouts (`301–316`) and 3 validation layouts (`401–403`) on Colab with the existing map/heights, validate every `.npz`, and write `results/tables/gain_bank_inventory.csv`.
 
 ## Phase table
 | Phase | Status | Artifact paths | Key numbers / notes |
@@ -20,9 +20,18 @@ All phases A–I plus the optional SAC v3 comparison are DONE. Safe to present r
 | I | DONE | `README.md`, `docs/methodology.md`, `docs/results.md`, `scripts/run_all.ps1`, `tests/test_closed_loop.py` | All docs, tables, figures, and reproducible `run_all.ps1` script finalized; `pytest -q` passes |
 | Presentation | DONE | `notebooks/01_Closed_Loop_Presentation.ipynb`, `tests/test_presentation_assets.py` | Thin read-only notebook (14 cells): imports `src/son`, loads `fault_detector_v2.pkl` + `ppo_v2_seed42.zip`, displays held-out tables/figures; no Drive mount or in-notebook pip install |
 | J (optional SAC v3) | DONE | `src/son/train_sac.py`, `src/son/evaluate_v3.py`, `scripts/train_sac_all.py`, `scripts/run_sac_v3.ps1`, `models/sac_v3_seed*.zip`, `results/tables/comparison_v3.csv/.md`, `results/figures/before_after_bars_v3.png`, `results/figures/learning_curve_sac_v3.png` | 5 seeds × 150k SAC steps; held-out QoS 20.60±1.26% cell / 22.51±0.63% site; did NOT beat `random_search` (14.57%/18.59%) or PPO v2 (18.28%/21.08%); beats `no_action`/`max_power`/`greedy_tilt` |
+| K | DONE (branch `phase-k-improvements`) | `docs/protocol.md`, `src/son/config.py`, `tests/test_protocol.py` | Protocol fixed: train `42,101–104,301–316` (21 layouts), validation `401–403`, test `201–203` final-only. `assert_no_test_seeds` guard called by `train_ppo`, `train_sac`, and the SAC sweep; `pytest -q` 20 passed |
+| L | TODO | `data/gain_bank_seed301–316.npz`, `data/gain_bank_seed401–403.npz`, `results/tables/gain_bank_inventory.csv` | Build 19 new layouts on Colab (same map/heights), validate shapes, write inventory |
+| M | TODO | `src/son/baselines.py` (new funcs), `src/son/evaluate_budget.py`, `results/tables/budget_curve_val.csv` + PNG | Fair equal-evaluation budget curve on validation layouts |
+| N | TODO | `src/son/envs_v3.py`, `src/son/train_v3.py`, `models/ppo_v3_*`, `results/tables/val_sweep_*.csv` | Discrete action, rich obs, reward variants, 5 seeds, best-of-5, hybrid |
+| O | TODO | `src/son/detector_v3.py`, `models/fault_detector_v3.pkl`, `results/tables/detector_v3_val.csv` | Non-trivial faults, measurement noise, context features, model comparison |
+| P | TODO | `results/tables/stress_val.csv` + figure | Double-cell outages, UE density, start configuration, detector noise |
+| Q | TODO | `results/tables/ablation_val.csv`, `results/figures/ablation.png` | Ablations, 3 seeds each, validation layouts, 200k steps |
+| R | TODO | `src/son/evaluate_final.py`, `results/tables/final_*` | Final test run once, paired bootstrap CI, closed loop, stress numbers |
+| S | TODO | `docs/REPORT.md`, `docs/VIVA_QA.md`, `docs/presentation_outline.md`, `README.md` | Report, viva Q&A, slides, final README, tag `v3-final` |
 
 ## In-progress marker
-None (all phases A–I plus optional SAC v3 complete).
+None (Phase K complete on branch `phase-k-improvements`; Phase L not started).
 
 ## Decisions
 1. Repo root is `C:\Users\Ezzat-PC\Desktop\Project` (files moved from `drive-download-20261207T132835Z-1-001/` into `data/`, `models/`, and `archive/original_notebooks/`).
@@ -34,19 +43,36 @@ None (all phases A–I plus optional SAC v3 complete).
 7. The presentation notebook is read-only and deliberately thin: it bootstraps `src/` onto `sys.path`, loads `models/fault_detector_v2.pkl` + `models/ppo_v2_seed42.zip`, calls `son.closed_loop.run_closed_loop_episode`, and displays existing files from `results/`; no KPI/env logic is copied into the notebook.
 8. SAC v3 uses `stable_baselines3.SAC` with MLP `[128,128]`, `lr=3e-4`, `buffer_size=300k`, `learning_starts=5k`, `batch_size=128`, `tau=0.005`, `gamma=0.99`, `train_freq=2`, `gradient_steps=1`, automatic entropy tuning, 150k steps per seed, CPU. `train_freq=2` was chosen to keep the 5-seed sweep practical on the user's laptop; this is documented as a limitation rather than tuned on test layouts.
 9. SAC v3 evaluation reuses the PPO v2 rollout helper (`_eval_ppo_v2_on_scenario`) and the exact held-out layouts/scenarios 201–203. `comparison_v3.csv` keeps the validated v2 rows unchanged and appends SAC rows; it is a new versioned artifact, not an overwrite.
+10. Phase K fixes the protocol: train layouts `42,101–104,301–316` (21), validation `401–403` (3), test `201–203` (3, final evaluation only). `assert_no_test_seeds` is called on **layout** seed lists, not agent seeds, because agent seed `202` is legitimate and is not a layout seed.
+11. Evaluation budget definition (used in Phases M/R): one network evaluation = one candidate tilt/power configuration for all 9 cells. A PPO/SAC episode is 5 evaluations; random search of size N is N; hybrid is 5 + extra search evaluations. Latency is reported separately.
 
 ## Known issues / failed attempts
 - `colab new -s son --gpu T4` hung/timed out when piped; `colab run --gpu T4 --keep --timeout 0 -s son <script>` works reliably. Also, an existing unmanaged Colab T4 session must be stopped (`colab stop -s <id>`) before allocating a new free-tier T4.
 - `random_search` (2000 samples per outage) still achieves lower QoS outage than PPO v2 (14.57% vs 18.28% on cell; 18.59% vs 21.08% on site), though PPO v2 achieves higher Mean SINR on cell outages (12.15 vs 10.66 dB), higher throughput on site outages (246.13 vs 240.42 Mbps), and single-pass decision inference in milliseconds. Reported honestly in `docs/results.md` and `README.md`.
 - SAC v3 (5 seeds × 150k steps per seed, `train_freq=2`) is a negative result: 20.60 ± 1.26% cell / 22.51 ± 0.63% site QoS outage, i.e. better than `no_action`/`max_power`/`greedy_tilt` but behind PPO v2 (18.28/21.08) and clearly behind `random_search` (14.57/18.59). A `train_freq=1` SAC run was not attempted because it roughly doubles CPU time; do not tune this on layouts 201–203.
 - `nbformat`/`nbconvert` are not installed in `.venv`; the presentation notebook was validated by JSON parsing plus executing all code cells with a stubbed `IPython.display`. It needs a Jupyter/VS Code kernel to render interactively.
+- Phase L blocker: `data/gain_bank_seed301–316.npz` and `401–403.npz` do not exist yet. Phases M/N/P/Q must not start (or must fall back to train-layout checks) until those validation banks are built.
 
 ## Commands that work on this machine
 ```powershell
 py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe -m pytest -q
+.\.venv\Scripts\python.exe -m pytest -q tests\test_protocol.py
 powershell -ExecutionPolicy Bypass -File scripts\run_all.ps1
 .\.venv\Scripts\python.exe scripts\train_sac_all.py --steps 150000 --threads 2
 .\.venv\Scripts\python.exe -m son.evaluate_v3
 powershell -ExecutionPolicy Bypass -File scripts\run_sac_v3.ps1
 ```
+
+## NEXT_PHASE checklist (K–S)
+- [x] K protocol + guard
+- [ ] L 19 new layouts
+- [ ] M budget curve (val)
+- [ ] N RL v3 (N1–N7 as needed)
+- [ ] O detector v3
+- [ ] P stress tests
+- [ ] Q ablation
+- [ ] R final evaluation (once)
+- [ ] S report/README/viva
+- [ ] `pytest -q` green
+- [ ] no FROZEN item changed (`git diff archive/ data/gain_bank_clean.npz src/son/kpi.py` is empty)

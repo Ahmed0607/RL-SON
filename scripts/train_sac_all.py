@@ -13,7 +13,13 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from son.config import MODELS_DIR, RUNS_DIR, SEEDS  # noqa: E402
+from son.config import (  # noqa: E402
+    GAIN_BANK_TRAIN_SEEDS,
+    MODELS_DIR,
+    RUNS_DIR,
+    SEEDS,
+    assert_no_test_seeds,
+)
 from son.train_sac import DEFAULT_STEPS, plot_learning_curves_sac  # noqa: E402
 
 
@@ -24,6 +30,7 @@ def main() -> int:
     parser.add_argument("--seeds", type=int, nargs="+", default=list(SEEDS))
     parser.add_argument("--force", action="store_true")
     args = parser.parse_args()
+    assert_no_test_seeds(GAIN_BANK_TRAIN_SEEDS)
 
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     sweep_dir = RUNS_DIR / f"{stamp}_sac_v3_sweep"

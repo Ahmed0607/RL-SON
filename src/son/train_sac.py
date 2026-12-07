@@ -25,6 +25,7 @@ from son.config import (
     RUNS_DIR,
     SEEDS,
     TILT_LEVELS,
+    assert_no_test_seeds,
 )
 from son.envs import SonCompensationEnv
 from son.gain_bank import load_gain_bank
@@ -55,6 +56,8 @@ def train_single_seed(
     threads: int = 0,
 ) -> tuple[Path, Path]:
     """Train one SAC v3 model on CPU and log Monitor episodes to results/runs/."""
+    train_bank_seeds = tuple(train_bank_seeds)
+    assert_no_test_seeds(train_bank_seeds)
     if out_path is None:
         out_path = MODELS_DIR / f"sac_v3_seed{seed}.zip"
     out_path = Path(out_path)
