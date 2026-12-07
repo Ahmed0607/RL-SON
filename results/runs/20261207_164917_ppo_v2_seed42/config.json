@@ -1,0 +1,24 @@
+{
+  "seed": 42,
+  "total_timesteps": 60000,
+  "train_bank_seeds": [
+    42,
+    101,
+    102,
+    103,
+    104
+  ],
+  "tilt_levels": [
+    0.0,
+    5.0,
+    10.0,
+    15.0,
+    20.0
+  ],
+  "learning_rate": 0.0003,
+  "n_steps": 512,
+  "batch_size": 64,
+  "ent_coef": 0.01,
+  "device": "cpu",
+  "out_path": "C:\\Users\\Ezzat-PC\\Desktop\\Project\\models\\ppo_v2_seed42.zip"
+}

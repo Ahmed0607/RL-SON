@@ -1,0 +1,6 @@
+{
+  "seed": 101,
+  "episodes": 12083,
+  "mean_last_50_reward": 104.18995258377032,
+  "model_path": "C:\\Users\\Ezzat-PC\\Desktop\\Project\\models\\ppo_v2_seed101.zip"
+}
