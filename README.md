@@ -37,6 +37,8 @@ Generate a single-scenario closed-loop street-map demo:
 python -m son.closed_loop --fail Site0_Sec1 --out results\figures\demo_Site0_Sec1.png
 ```
 
+Presentation notebook (thin, read-only, imports from `src/son`): `notebooks\01_Closed_Loop_Presentation.ipynb`. Open it with Jupyter or VS Code and run all cells; it loads `fault_detector_v2.pkl` + `ppo_v2_seed42.zip` and displays the held-out tables/figures.
+
 ## Held-Out Evaluation Results (Seeds 201, 202, 203)
 
 All numbers below are generated directly from `results/tables/comparison_heldout.md` and `results/tables/closed_loop_heldout.md`. PPO v2 is reported as **mean ± std** over 5 training seeds (`42, 101, 202, 303, 404`).
