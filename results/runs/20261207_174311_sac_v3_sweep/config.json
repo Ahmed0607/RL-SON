@@ -1,0 +1,13 @@
+{
+  "algorithm": "SAC",
+  "seeds": [
+    42,
+    101,
+    202,
+    303,
+    404
+  ],
+  "steps": 150000,
+  "threads_per_seed": 2,
+  "parallel_processes": 5
+}

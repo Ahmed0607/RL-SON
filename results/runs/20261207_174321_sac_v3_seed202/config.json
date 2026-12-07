@@ -1,0 +1,35 @@
+{
+  "algorithm": "SAC",
+  "seed": 202,
+  "total_timesteps": 150000,
+  "train_bank_seeds": [
+    42,
+    101,
+    102,
+    103,
+    104
+  ],
+  "tilt_levels": [
+    0.0,
+    5.0,
+    10.0,
+    15.0,
+    20.0
+  ],
+  "learning_rate": 0.0003,
+  "buffer_size": 300000,
+  "learning_starts": 5000,
+  "batch_size": 128,
+  "tau": 0.005,
+  "gamma": 0.99,
+  "train_freq": 2,
+  "gradient_steps": 1,
+  "ent_coef": "auto",
+  "net_arch": [
+    128,
+    128
+  ],
+  "device": "cpu",
+  "threads": 2,
+  "out_path": "C:\\Users\\Ezzat-PC\\Desktop\\Project\\models\\sac_v3_seed202.zip"
+}

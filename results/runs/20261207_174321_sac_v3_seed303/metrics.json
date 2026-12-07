@@ -1,0 +1,8 @@
+{
+  "seed": 303,
+  "algorithm": "SAC",
+  "episodes": 30000,
+  "mean_last_50_reward": 102.66601323250487,
+  "model_path": "C:\\Users\\Ezzat-PC\\Desktop\\Project\\models\\sac_v3_seed303.zip",
+  "run_dir": "C:\\Users\\Ezzat-PC\\Desktop\\Project\\results\\runs\\20261207_174321_sac_v3_seed303"
+}

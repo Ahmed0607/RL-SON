@@ -27,3 +27,8 @@ To isolate recoverable outdoor street coverage, Site1 and Site2 were raised to `
 3. **Multi-Layout Generalization:** Generated 8 independent UE-layout gain banks on Colab T4 (`42, 101–104` for training; `201–203` held out for testing).
 4. **Closed-Loop Detector v2:** Regenerated `data/son_dataset_v2.csv` from the clean gain banks, trained `models/fault_detector_v2.pkl` on train layouts only, and connected its predicted `failed_mask` to PPO v2 (`src/son/closed_loop.py`).
 5. **Honest Inference Timing:** Reported latencies are **decision inference times** on precomputed KPIs/channel gains (milliseconds), not end-to-end physical network reconfiguration or ray-tracing times.
+
+## 3. Optional SAC v3 Experiment
+To test whether an off-policy algorithm closes the gap to `random_search`, we trained SAC v3 (`stable_baselines3.SAC`, MLP `[128, 128]`, `lr=3e-4`, `buffer_size=300k`, `learning_starts=5k`, `batch_size=128`, `tau=0.005`, `gamma=0.99`, `train_freq=2`, `gradient_steps=1`, automatic entropy tuning, 150,000 steps per seed, 5 seeds, CPU). Training used only layouts `42, 101–104`; layouts `201–203` were used once for the final evaluation and never for hyperparameter selection.
+
+SAC v3 reached `20.60 ± 1.26%` QoS outage on single-sector outages and `22.51 ± 0.63%` on full-site outages (`results/tables/comparison_v3.md`). This is better than `no_action`, `max_power`, and `greedy_tilt`, but worse than PPO v2 (`18.28%` / `21.08%`) and `random_search` (`14.57%` / `18.59%`). The negative result is reported rather than hidden; a likely reason is that SAC learns one amortized continuous controller, while `random_search` performs a per-scenario best-of-2000 search and PPO v2's on-policy updates fit this short-horizon task better.

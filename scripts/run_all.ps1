@@ -2,9 +2,11 @@
 .SYNOPSIS
 Reproduce all 5G SON RL tables, models, and figures on Windows PowerShell.
 Skips steps whose output artifacts already exist (pass -Force to regenerate).
+Pass -IncludeSacV3 to also run the optional SAC v3 sweep and comparison.
 #>
 param(
-    [switch]$Force
+    [switch]$Force,
+    [switch]$IncludeSacV3
 )
 
 $ErrorActionPreference = "Stop"
@@ -37,5 +39,13 @@ if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 & $py -m son.closed_loop --fail Site0_Sec1 --out results\figures\demo_Site0_Sec1.png
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+if ($IncludeSacV3) {
+    Write-Host "=== 7. Optional SAC v3 sweep + held-out comparison ===" -ForegroundColor Cyan
+    & $py scripts\train_sac_all.py --steps 150000 --threads 2 @forceFlag
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    & $py -m son.evaluate_v3 @forceFlag
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+}
 
 Write-Host "=== All steps finished successfully! ===" -ForegroundColor Green
