@@ -92,19 +92,23 @@ def compute_kpis(
     ue_tp_mbps = (bandwidth_hz / loads) * spectral_eff / 1e6
 
     # Per-cell aggregations
+    cell_rlf_counts = np.zeros(num_cells, dtype=np.int32)
     cell_rlf_ratios = np.zeros(num_cells, dtype=np.float32)
     cell_qos_ratios = np.zeros(num_cells, dtype=np.float32)
     cell_mean_rsrp_dbm = np.full(num_cells, -140.0, dtype=np.float32)
     cell_mean_sinr_db = np.full(num_cells, -20.0, dtype=np.float32)
+    cell_throughputs_mbps = np.zeros(num_cells, dtype=np.float32)
     cell_loads = np.bincount(serving_idx, minlength=num_cells).astype(np.int32)
 
     for j in range(num_cells):
         mask = serving_idx == j
         if np.any(mask):
+            cell_rlf_counts[j] = int(np.sum(rlf[mask]))
             cell_rlf_ratios[j] = float(np.mean(rlf[mask]))
             cell_qos_ratios[j] = float(np.mean(qos_outage[mask]))
             cell_mean_rsrp_dbm[j] = float(np.mean(serving_rsrp[mask]))
             cell_mean_sinr_db[j] = float(np.mean(sinr_db[mask]))
+            cell_throughputs_mbps[j] = float(np.sum(ue_tp_mbps[mask]))
 
     return {
         "rlf_pct": float(np.mean(rlf)) * 100.0,
@@ -114,10 +118,12 @@ def compute_kpis(
         "p50_sinr_db": float(np.percentile(sinr_db, 50)),
         "mean_rsrp_dbm": float(np.mean(serving_rsrp)),
         "throughput_mbps": float(np.sum(ue_tp_mbps)),
+        "cell_rlf_counts": cell_rlf_counts,
         "cell_rlf_ratios": cell_rlf_ratios,
         "cell_qos_ratios": cell_qos_ratios,
         "cell_mean_rsrp_dbm": cell_mean_rsrp_dbm,
         "cell_mean_sinr_db": cell_mean_sinr_db,
+        "cell_throughputs_mbps": cell_throughputs_mbps,
         "cell_loads": cell_loads,
         "serving_idx": serving_idx,
         "sinr_db": sinr_db,
