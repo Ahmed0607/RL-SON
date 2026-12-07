@@ -1,11 +1,14 @@
 """Self-contained, idempotent Sionna RT gain-bank builder for Google Colab (T4 GPU).
 
-Generates 8 UE-layout gain banks (5 train seeds + 3 test seeds) with rooftop
-heights (38m, 36m, 35m), 5 tilts (0, 5, 10, 15, 20 deg), and outdoor UE filtering.
+By default generates the original 8 UE-layout gain banks (5 train seeds + 3 test
+seeds) with rooftop heights (38m, 36m, 35m), 5 tilts (0, 5, 10, 15, 20 deg), and
+outdoor UE filtering. Pass ``--seeds`` to build additional layouts (e.g. Phase L
+train seeds 301-316 and validation seeds 401-403) without changing the map.
 
-Outputs: /content/out/gain_bank_seed<seed>.npz
+Outputs: ``<out-dir>/gain_bank_seed<seed>.npz`` (default ``/content/out``).
 """
 
+import argparse
 import os
 import subprocess
 import sys
@@ -115,11 +118,17 @@ def build_for_seed(seed: int, out_path: Path) -> None:
 
 
 def main():
-    OUT_DIR.mkdir(parents=True, exist_ok=True)
+    parser = argparse.ArgumentParser(description="Build Sionna RT gain banks for selected UE-layout seeds.")
+    parser.add_argument("--seeds", nargs="+", type=int, default=SEEDS)
+    parser.add_argument("--out-dir", type=Path, default=OUT_DIR)
+    args = parser.parse_args()
+
+    out_dir = Path(args.out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
     ensure_sionna()
     artifacts = []
-    for seed in SEEDS:
-        out_path = OUT_DIR / f"gain_bank_seed{seed}.npz"
+    for seed in args.seeds:
+        out_path = out_dir / f"gain_bank_seed{seed}.npz"
         if out_path.exists():
             print(f"[seed={seed}] skipped, already exists: {out_path}")
         else:
