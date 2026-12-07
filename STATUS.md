@@ -1,9 +1,9 @@
 # STATUS
 
-## Current owner / last agent: Antigravity, 2026-12-07 17:08
+## Current owner / last agent: Antigravity, 2026-12-07 17:10
 
 ## NEXT ACTION
-Write `README.md` and `docs/results.md` with tables generated from `results/tables/*.md`, add closed-loop smoke test, and run final `pytest -q` (Phase I).
+All phases A–I are DONE. Safe to present results or start optional future improvements (e.g., finer tilt grid or SAC/TD3).
 
 ## Phase table
 | Phase | Status | Artifact paths | Key numbers / notes |
@@ -17,10 +17,10 @@ Write `README.md` and `docs/results.md` with tables generated from `results/tabl
 | F | DONE | `src/son/baselines.py`, `results/tables/baselines.csv`, `results/tables/baselines.md` | Held-out (201–203) QoS outage: cell no_action 35.62% / greedy 28.08% / random2000 14.57%; site no_action 35.22% / greedy 29.99% / random2000 18.59% |
 | G | DONE | `src/son/train_ppo.py`, `src/son/evaluate.py`, `models/ppo_v2_seed*.zip`, `results/tables/comparison_heldout.csv`, `results/figures/learning_curve_ppo_v2.png`, `results/figures/before_after_bars.png` | 5 seeds (60k steps each); held-out cell QoS 18.28±1.14% (v1: 29.51%, greedy: 28.08%, random2k: 14.57%); site QoS 21.08±0.48%, TP 246.13±8.79 Mbps |
 | H | DONE | `src/son/detector.py`, `src/son/closed_loop.py`, `data/son_dataset_v2.csv`, `models/fault_detector_v2.pkl`, `results/tables/detector_v2_report.csv`, `results/tables/closed_loop_heldout.csv`, `results/figures/detector_v2_confusion_matrix.png`, `results/figures/demo_Site0_Sec1.png` | Detector v2 held-out Macro-F1 0.816 (Failed F1 0.988); Closed-loop Mask Exact Match 100.0% on held-out cell & site outages |
-| I | IN_PROGRESS | `README.md`, `docs/methodology.md`, `docs/results.md`, `scripts/run_all.ps1` | `docs/methodology.md` and `scripts/run_all.ps1` written; writing `docs/results.md` and `README.md` |
+| I | DONE | `README.md`, `docs/methodology.md`, `docs/results.md`, `scripts/run_all.ps1`, `tests/test_closed_loop.py` | All docs, tables, figures, and reproducible `run_all.ps1` script finalized; `pytest -q` passes |
 
 ## In-progress marker
-Phase I: finalizing `docs/results.md`, `README.md`, and running final `pytest -q`.
+None (all phases A–I complete).
 
 ## Decisions
 1. Repo root is `C:\Users\Ezzat-PC\Desktop\Project` (files moved from `drive-download-20261207T132835Z-1-001/` into `data/`, `models/`, and `archive/original_notebooks/`).
