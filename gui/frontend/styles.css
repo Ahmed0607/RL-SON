@@ -2324,6 +2324,18 @@ html[data-theme="light"] .modal-scrim { background: rgba(9, 9, 11, 0.45); }
   background: var(--app-surface-elevated);
 }
 .setting-label { font-size: 0.82rem; font-weight: 700; color: var(--color-slate-100); }
+.engine-url-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.engine-url-input {
+  flex: 1;
+  min-width: 220px;
+  padding: 7px 11px;
+  border-radius: 0.65rem;
+  border: 1px solid var(--app-border);
+  background: var(--app-surface-elevated);
+  color: var(--color-slate-100);
+  font-size: 0.74rem;
+}
+.engine-url-input:focus { outline: 2px solid var(--color-brand-400); border-color: transparent; }
 
 /* 5-Theme Mini Preview Cards (Section 5.4) */
 .palette-preview-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
