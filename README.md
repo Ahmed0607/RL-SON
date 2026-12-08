@@ -186,6 +186,9 @@ RL-SON/
 6. **Historical v1 numbers** (e.g. the first 31 % → 31 % attempt) are documented in
    `docs/methodology.md` and `AGENTS.md`; they were not re-run in this phase.
 
+
+
+sha3rawy
 Full report: [`docs/REPORT.md`](docs/REPORT.md). Viva preparation:
 [`docs/VIVA_QA.md`](docs/VIVA_QA.md). Slides:
 [`docs/presentation_outline.md`](docs/presentation_outline.md).
