@@ -1,7 +1,8 @@
-"""Read-only simulation and model-inference engine for the 5G SON NOC GUI.
+"""Read-only simulation, Detector v3 closed-loop, and benchmark engine for the 5G SON NOC GUI.
 
 Never writes to data/, models/, or results/. All KPI math comes directly from
-``son.kpi`` and all models are loaded lazily from ``models/``.
+``son.kpi``, Detector v3 comes from ``son.detector_v3``, and all models are
+loaded lazily from ``models/``.
 """
 
 from __future__ import annotations
@@ -9,10 +10,11 @@ from __future__ import annotations
 import threading
 import time
 from collections import OrderedDict
-from pathlib import Path
 from typing import Any, Literal
 
+import joblib
 import numpy as np
+import pandas as pd
 from stable_baselines3 import PPO, SAC
 
 from son.baselines import POWER_LEVELS, _score
@@ -23,8 +25,8 @@ from son.config import (
     DEFAULT_POWER_DBM,
     DEFAULT_TILT_DEG,
     FAILED_POWER_DBM,
+    FIGURES_DIR,
     GAIN_BANK_TEST_SEEDS,
-    GAIN_BANK_TRAIN_SEEDS,
     MODELS_DIR,
     NUM_CELLS,
     POWER_MAX_DBM,
@@ -38,19 +40,24 @@ from son.config import (
     SEEDS,
     SITE_POSITIONS_CLEAN,
     SITES,
+    TABLES_DIR,
     TILT_LEVELS,
     TRAIN_SEEDS_V3,
     V1_PPO_PATH,
     VAL_SEEDS,
 )
+from son.detector_v3 import CLASS_NAMES as DETECTOR_V3_CLASSES
+from son.detector_v3 import control_mask_v3, predict_statuses_v3
 from son.envs import SonCompensationEnv
 from son.envs_v3 import POWER_LEVELS_V3, SonCompensationEnvV3
 from son.gain_bank import load_gain_bank
 from son.kpi import compute_kpis, mix_gain_bank
 
 CellFaultState = Literal["healthy", "failed", "partial"]
+MaskSource = Literal["oracle", "detector_v3"]
 ModelName = Literal[
     "no_action",
+    "manual",
     "max_power",
     "greedy_tilt",
     "ppo_v1",
@@ -65,6 +72,7 @@ ModelName = Literal[
 HYBRID_BUDGETS: tuple[int, ...] = (6, 26, 51, 96, 206)
 HYBRID_EXTRA_BUDGETS: tuple[int, ...] = (20, 45, 90, 200)
 CLASSICAL_BUDGET = 2000
+DETECTOR_V3_PATH = MODELS_DIR / "fault_detector_v3.pkl"
 
 
 def _compute_ue_throughput_mbps(sinr_db: np.ndarray, serving_idx: np.ndarray) -> np.ndarray:
@@ -88,6 +96,24 @@ def _apply_physical_faults(
         elif state == "partial":
             out[idx] = float(DEFAULT_POWER_DBM - partial_drop_db)
     return out
+
+
+def _subset_gain_bank(
+    bank: dict[float, np.ndarray],
+    ue_xy: np.ndarray,
+    layout_seed: int,
+    ue_density_pct: int,
+) -> tuple[dict[float, np.ndarray], np.ndarray, np.ndarray]:
+    """Deterministic UE subsampling matching Phase P stress-test convention."""
+    n_total = len(ue_xy)
+    if ue_density_pct >= 100:
+        idx = np.arange(n_total, dtype=np.int64)
+        return bank, ue_xy, idx
+    k = max(1, int(round(n_total * (ue_density_pct / 100.0))))
+    rng = np.random.default_rng(5000 + int(layout_seed) + int(ue_density_pct))
+    idx = np.sort(rng.choice(n_total, size=k, replace=False)).astype(np.int64)
+    sub_bank = {t: arr[idx] for t, arr in bank.items()}
+    return sub_bank, ue_xy[idx], idx
 
 
 def _eval_with_faults(
@@ -125,11 +151,13 @@ class LRUCache:
 
 
 class SonGuiEngine:
-    """Manages cached gain banks, SB3 models, and fast simulation rollouts."""
+    """Manages cached gain banks, SB3 models, Detector v3, and frozen benchmarks."""
 
     def __init__(self) -> None:
         self._bank_cache: dict[int, tuple[dict[float, np.ndarray], np.ndarray]] = {}
         self._model_cache: dict[tuple[str, int], Any] = {}
+        self._detector_v3: dict[str, Any] | None = None
+        self._benchmarks_cache: dict[str, Any] | None = None
         self._search_cache = LRUCache(maxsize=128)
         self._lock = threading.Lock()
 
@@ -194,27 +222,37 @@ class SonGuiEngine:
             {
                 "id": "no_action",
                 "name": "No Action",
-                "group": "Baselines",
+                "group": "Baselines & Manual",
                 "supports_seed": False,
                 "supports_budget": False,
                 "default_evals": 1,
                 "available": True,
-                "summary": "Network left at default 10° downtilt and 40 dBm after outage.",
+                "summary": "Network left at default 10° downtilt and 40 dBm (baseline reference).",
+            },
+            {
+                "id": "manual",
+                "name": "Manual Sandbox (Beat the AI)",
+                "group": "Baselines & Manual",
+                "supports_seed": False,
+                "supports_budget": False,
+                "default_evals": 1,
+                "available": True,
+                "summary": "Tune every surviving cell's antenna tilt (0°–20°) and Tx power (34–48 dBm) individually by hand to test RF physics or try to beat PPO/SA.",
             },
             {
                 "id": "max_power",
                 "name": "Max Power (48 dBm)",
-                "group": "Baselines",
+                "group": "Baselines & Manual",
                 "supports_seed": False,
                 "supports_budget": False,
                 "default_evals": 1,
                 "available": True,
-                "summary": "Cranks all surviving cells to 48 dBm at fixed 10° tilt — boosts co-channel interference, barely helping SINR.",
+                "summary": "Cranks all active cells to 48 dBm at fixed 10° tilt — boosts co-channel interference, barely helping SINR.",
             },
             {
                 "id": "greedy_tilt",
                 "name": "Greedy Tilt Search",
-                "group": "Baselines",
+                "group": "Baselines & Manual",
                 "supports_seed": False,
                 "supports_budget": False,
                 "default_evals": 81,
@@ -259,7 +297,7 @@ class SonGuiEngine:
                 "supports_budget": False,
                 "default_evals": 6,
                 "available": any((MODELS_DIR / f"ppo_v3_seed{s}.zip").exists() for s in SEEDS),
-                "summary": "83-dim RF telemetry observation, discrete tilt×power actions, Best-of-5 rollout in just 6 network evaluations.",
+                "summary": "83-dim RF telemetry observation, discrete tilt×power actions, Best-of-5 rollout in just 6 network evaluations. Scrub S0–S5 to watch it tune live!",
             },
             {
                 "id": "hybrid",
@@ -299,6 +337,8 @@ class SonGuiEngine:
             "cell_names": list(CELL_NAMES),
             "tilt_levels": [float(t) for t in TILT_LEVELS],
             "power_levels": [float(p) for p in POWER_LEVELS_V3],
+            "power_min_dbm": float(POWER_MIN_DBM),
+            "power_max_dbm": float(POWER_MAX_DBM),
             "default_tilt_deg": float(DEFAULT_TILT_DEG),
             "default_power_dbm": float(DEFAULT_POWER_DBM),
             "thresholds": {
@@ -309,6 +349,7 @@ class SonGuiEngine:
             },
             "agent_seeds": [int(s) for s in SEEDS],
             "hybrid_budgets": list(HYBRID_BUDGETS),
+            "detector_v3_available": DETECTOR_V3_PATH.exists(),
             "models": available_models,
             "map_bounds": {"min_x": -180.0, "max_x": 180.0, "min_y": -180.0, "max_y": 180.0},
         }
@@ -326,6 +367,14 @@ class SonGuiEngine:
                 ue_xy = np.asarray(z["ue_xy_outdoor"], dtype=np.float64)
             self._bank_cache[layout_seed] = (bank, ue_xy)
         return self._bank_cache[layout_seed]
+
+    def _get_detector_v3(self) -> dict[str, Any]:
+        with self._lock:
+            if self._detector_v3 is None:
+                if not DETECTOR_V3_PATH.exists():
+                    raise FileNotFoundError(f"Detector v3 model not found: {DETECTOR_V3_PATH}")
+                self._detector_v3 = joblib.load(DETECTOR_V3_PATH)
+            return self._detector_v3
 
     def _get_model(self, family: str, agent_seed: int) -> Any:
         key = (family, int(agent_seed))
@@ -359,7 +408,57 @@ class SonGuiEngine:
         return model
 
     # ------------------------------------------------------------------
-    # Controller implementations (all return kpi dict + eval count)
+    # Detector v3 inference
+    # ------------------------------------------------------------------
+    def _run_detector_v3(
+        self,
+        kpi_healthy: dict[str, Any],
+        kpi_before: dict[str, Any],
+        cell_states: list[str],
+        noise_db: float,
+        noise_seed: int,
+    ) -> tuple[dict[str, Any], np.ndarray]:
+        t0 = time.perf_counter()
+        detector_bundle = self._get_detector_v3()
+
+        kpi_meas = kpi_before
+        if noise_db > 0.0:
+            rng = np.random.default_rng(int(noise_seed))
+            kpi_meas = {k: (v.copy() if isinstance(v, np.ndarray) else v) for k, v in kpi_before.items()}
+            kpi_meas["cell_mean_rsrp_dbm"] = np.asarray(
+                kpi_meas["cell_mean_rsrp_dbm"], dtype=np.float32
+            ) + rng.normal(0.0, noise_db, size=NUM_CELLS).astype(np.float32)
+            kpi_meas["cell_mean_sinr_db"] = np.asarray(
+                kpi_meas["cell_mean_sinr_db"], dtype=np.float32
+            ) + rng.normal(0.0, noise_db, size=NUM_CELLS).astype(np.float32)
+
+        statuses, pred_failed_mask = predict_statuses_v3(
+            detector_bundle, kpi_meas, baseline_kpi=kpi_healthy
+        )
+        ctrl_mask = control_mask_v3(statuses)
+        det_ms = (time.perf_counter() - t0) * 1000.0
+
+        true_failed_mask = np.array([s == "failed" for s in cell_states], dtype=bool)
+        true_ctrl_mask = np.array([s != "healthy" for s in cell_states], dtype=bool)
+        pred_names = [DETECTOR_V3_CLASSES[int(c)] for c in statuses]
+
+        diag = {
+            "noise_db": round(float(noise_db), 2),
+            "detector_ms": round(float(det_ms), 2),
+            "pred_classes": pred_names,
+            "true_classes": list(cell_states),
+            "pred_failed_mask": [bool(x) for x in pred_failed_mask],
+            "control_mask": [bool(x) for x in ctrl_mask],
+            "true_control_mask": [bool(x) for x in true_ctrl_mask],
+            "control_mask_exact": bool(np.array_equal(ctrl_mask, true_ctrl_mask)),
+            "failed_mask_exact": bool(np.array_equal(pred_failed_mask, true_failed_mask)),
+            "n_false_alarms": int(np.sum(ctrl_mask & ~true_ctrl_mask)),
+            "n_missed": int(np.sum(~ctrl_mask & true_ctrl_mask)),
+        }
+        return diag, ctrl_mask
+
+    # ------------------------------------------------------------------
+    # Controller implementations (all work even when control_mask is all False!)
     # ------------------------------------------------------------------
     def _run_greedy_tilt(
         self,
@@ -448,7 +547,8 @@ class SonGuiEngine:
     ) -> tuple[dict[str, Any], int]:
         model = self._get_model(family, agent_seed)
         has_partial = any(s == "partial" for s in cell_states)
-        if not has_partial:
+        true_failed = np.array([s == "failed" for s in cell_states], dtype=bool)
+        if not has_partial and np.array_equal(control_mask, true_failed):
             env = SonCompensationEnv([bank])
             obs, _ = env.reset(options={"bank_idx": 0, "failed_mask": control_mask})
             for _ in range(env.max_steps):
@@ -456,7 +556,7 @@ class SonGuiEngine:
                 obs, _, _, _, _ = env.step(act)
             return _eval_with_faults(bank, env.tilts, env.powers, cell_states, partial_drop_db), 6
 
-        # With partial faults: keep physical power at default - drop while agent sees control_mask
+        # General path: supports partial faults & detector-predicted control masks
         tilt_levels = np.asarray(TILT_LEVELS, dtype=np.float32)
         tilts = np.full(NUM_CELLS, DEFAULT_TILT_DEG, dtype=np.float32)
         obs_powers = np.full(NUM_CELLS, DEFAULT_POWER_DBM, dtype=np.float32)
@@ -485,71 +585,75 @@ class SonGuiEngine:
             kpi = _eval_with_faults(bank, tilts, raw_powers, cell_states, partial_drop_db)
         return kpi, 6
 
-    def _run_ppo_v3_best5(
+    def _run_ppo_v3_rollout(
         self,
         agent_seed: int,
         bank: dict[float, np.ndarray],
         control_mask: np.ndarray,
         cell_states: list[str],
         partial_drop_db: float,
-    ) -> tuple[dict[str, Any], list[dict[str, Any]], int]:
-        """Run PPO v3 (reward='b', 5 steps) and return (best_kpi, step_trace, 6)."""
+        selected_step: int | None = None,
+    ) -> tuple[dict[str, Any], list[dict[str, Any]], int, int]:
+        """Run PPO v3 (reward='b', 5 steps).
+
+        Returns ``(chosen_kpi, step_trace, best_step, n_evals)``.
+        If ``selected_step`` is ``None``, returns Best-of-5; otherwise returns
+        the exact snapshot at ``selected_step`` (0..5) for step-by-step scrubbing.
+        """
         model = self._get_model("ppo_v3", agent_seed)
-        has_partial = any(s == "partial" for s in cell_states)
+        phys_failed = np.array([s == "failed" for s in cell_states], dtype=bool)
         env = SonCompensationEnvV3([bank], max_steps=5, reward="b")
         obs, _ = env.reset(
             options={
                 "bank_idx": 0,
                 "failed_mask": control_mask,
-                "physical_failed_mask": control_mask,
+                "physical_failed_mask": phys_failed,
             }
         )
 
-        # If there are partial faults, re-evaluate KPIs physically at each step
-        best_kpi = _eval_with_faults(
+        step_kpis: list[dict[str, Any]] = []
+        init_kpi = _eval_with_faults(
             bank,
             np.full(NUM_CELLS, DEFAULT_TILT_DEG, dtype=np.float32),
             np.full(NUM_CELLS, DEFAULT_POWER_DBM, dtype=np.float32),
             cell_states,
             partial_drop_db,
         )
-        best_score = _score(best_kpi)
+        step_kpis.append(init_kpi)
+        best_kpi = init_kpi
+        best_score = _score(init_kpi)
         best_step = 0
-        trace = [
-            {
-                "step": 0,
-                "qos_outage_pct": round(float(best_kpi["qos_outage_pct"]), 2),
-                "mean_sinr_db": round(float(best_kpi["mean_sinr_db"]), 2),
-                "throughput_mbps": round(float(best_kpi["throughput_mbps"]), 2),
-            }
-        ]
 
         for step_idx in range(1, env.max_steps + 1):
             action, _ = model.predict(obs, deterministic=True)
             obs, _, _, _, _ = env.step(action)
             step_kpi = _eval_with_faults(bank, env.tilts, env.powers, cell_states, partial_drop_db)
-            trace.append(
-                {
-                    "step": step_idx,
-                    "qos_outage_pct": round(float(step_kpi["qos_outage_pct"]), 2),
-                    "mean_sinr_db": round(float(step_kpi["mean_sinr_db"]), 2),
-                    "throughput_mbps": round(float(step_kpi["throughput_mbps"]), 2),
-                }
-            )
+            step_kpis.append(step_kpi)
             sc = _score(step_kpi)
             if sc < best_score:
                 best_score = sc
                 best_kpi = step_kpi
                 best_step = step_idx
 
-        if not has_partial:
-            # Match env.best_snapshot() exact selection logic
-            snap = env.best_snapshot()
-            best_kpi = snap["kpi"]
+        trace = [
+            {
+                "step": idx,
+                "qos_outage_pct": round(float(k["qos_outage_pct"]), 2),
+                "mean_sinr_db": round(float(k["mean_sinr_db"]), 2),
+                "throughput_mbps": round(float(k["throughput_mbps"]), 2),
+                "is_best": idx == best_step,
+            }
+            for idx, k in enumerate(step_kpis)
+        ]
 
-        for entry in trace:
-            entry["is_best"] = entry["step"] == best_step
-        return best_kpi, trace, 6
+        if selected_step is not None and 0 <= int(selected_step) < len(step_kpis):
+            chosen_kpi = step_kpis[int(selected_step)]
+            n_evals = int(selected_step) + 1
+        else:
+            chosen_kpi = best_kpi
+            n_evals = 6
+
+        return chosen_kpi, trace, best_step, n_evals
 
     def _run_hybrid_checkpoints(
         self,
@@ -559,15 +663,24 @@ class SonGuiEngine:
         control_mask: np.ndarray,
         cell_states: list[str],
         partial_drop_db: float,
+        ue_density_pct: int,
     ) -> dict[int, dict[str, Any]]:
         """Run PPO v3 + SA up to 206 total evals, caching full KPI dict at every slider budget."""
-        cache_key = ("hybrid", layout_seed, tuple(cell_states), float(partial_drop_db), agent_seed)
+        cache_key = (
+            "hybrid",
+            layout_seed,
+            ue_density_pct,
+            tuple(cell_states),
+            tuple(bool(x) for x in control_mask),
+            float(partial_drop_db),
+            agent_seed,
+        )
         cached = self._search_cache.get(cache_key)
         if cached is not None:
             return cached
 
-        best_ppo_kpi, _, _ = self._run_ppo_v3_best5(
-            agent_seed, bank, control_mask, cell_states, partial_drop_db
+        best_ppo_kpi, _, _, _ = self._run_ppo_v3_rollout(
+            agent_seed, bank, control_mask, cell_states, partial_drop_db, selected_step=None
         )
         snapshots: dict[int, dict[str, Any]] = {6: best_ppo_kpi}
 
@@ -620,9 +733,18 @@ class SonGuiEngine:
         control_mask: np.ndarray,
         cell_states: list[str],
         partial_drop_db: float,
+        ue_density_pct: int,
         budget: int = CLASSICAL_BUDGET,
     ) -> tuple[dict[str, Any], int]:
-        cache_key = ("random_search", layout_seed, tuple(cell_states), float(partial_drop_db), budget)
+        cache_key = (
+            "random_search",
+            layout_seed,
+            ue_density_pct,
+            tuple(cell_states),
+            tuple(bool(x) for x in control_mask),
+            float(partial_drop_db),
+            budget,
+        )
         cached = self._search_cache.get(cache_key)
         if cached is not None:
             return cached, budget
@@ -651,9 +773,18 @@ class SonGuiEngine:
         control_mask: np.ndarray,
         cell_states: list[str],
         partial_drop_db: float,
+        ue_density_pct: int,
         budget: int = CLASSICAL_BUDGET,
     ) -> tuple[dict[str, Any], int]:
-        cache_key = ("simulated_annealing", layout_seed, tuple(cell_states), float(partial_drop_db), budget)
+        cache_key = (
+            "simulated_annealing",
+            layout_seed,
+            ue_density_pct,
+            tuple(cell_states),
+            tuple(bool(x) for x in control_mask),
+            float(partial_drop_db),
+            budget,
+        )
         cached = self._search_cache.get(cache_key)
         if cached is not None:
             return cached, budget
@@ -707,6 +838,14 @@ class SonGuiEngine:
         agent_seed: int = 42,
         hybrid_budget: int = 206,
         partial_drop_db: float = 20.0,
+        manual_tilts: list[float] | None = None,
+        manual_powers: list[float] | None = None,
+        mask_source: MaskSource = "oracle",
+        noise_db: float = 1.5,
+        ue_density_pct: int = 100,
+        noise_seed: int = 31415,
+        include_detector: bool = True,
+        ppo_step: int | None = None,
     ) -> dict[str, Any]:
         if len(cell_states) != NUM_CELLS:
             raise ValueError(f"Expected {NUM_CELLS} cell states, got {len(cell_states)}")
@@ -714,48 +853,101 @@ class SonGuiEngine:
             if st not in ("healthy", "failed", "partial"):
                 raise ValueError(f"Invalid cell state: {st!r}")
 
-        bank, ue_xy = self._get_bank(layout_seed)
-        control_mask = np.array([s != "healthy" for s in cell_states], dtype=bool)
-        has_fault = bool(np.any(control_mask))
+        full_bank, full_ue_xy = self._get_bank(layout_seed)
+        bank, ue_xy, ue_indices = _subset_gain_bank(full_bank, full_ue_xy, layout_seed, ue_density_pct)
+        true_control_mask = np.array([s != "healthy" for s in cell_states], dtype=bool)
+        has_fault = bool(np.any(true_control_mask))
 
         # Reference 1: Healthy network (all 9 cells at default 10° / 40 dBm)
         default_tilts = np.full(NUM_CELLS, DEFAULT_TILT_DEG, dtype=np.float32)
         default_powers = np.full(NUM_CELLS, DEFAULT_POWER_DBM, dtype=np.float32)
         kpi_healthy = compute_kpis(mix_gain_bank(bank, default_tilts), default_tilts, default_powers)
 
-        # Reference 2: Outage with No Action (before compensation)
+        # Reference 2: Current fault state with No Action (before compensation)
         kpi_before = _eval_with_faults(bank, default_tilts, default_powers, cell_states, partial_drop_db)
 
-        # Execute selected controller
+        # Optional Detector v3 closed-loop prediction
+        detector_diag: dict[str, Any] | None = None
+        active_control_mask = true_control_mask
+        if (include_detector or mask_source == "detector_v3") and DETECTOR_V3_PATH.exists():
+            # Detector v3 baseline uses full-layout healthy KPI (matches closed_loop_v3.py)
+            kpi_healthy_full = compute_kpis(
+                mix_gain_bank(full_bank, default_tilts), default_tilts, default_powers
+            )
+            detector_diag, det_ctrl_mask = self._run_detector_v3(
+                kpi_healthy_full, kpi_before, cell_states, noise_db=noise_db, noise_seed=noise_seed
+            )
+            if mask_source == "detector_v3":
+                active_control_mask = det_ctrl_mask
+
+        # Execute selected controller (WORKS EVEN WHEN NETWORK IS HEALTHY!)
         t0 = time.perf_counter()
         ppo_trace: list[dict[str, Any]] | None = None
+        ppo_best_step: int | None = None
         hybrid_curve: list[dict[str, Any]] | None = None
         n_evals = 1
 
-        if not has_fault or model_id == "no_action":
+        if model_id == "no_action":
             kpi_after = kpi_before
+            n_evals = 1
+        elif model_id == "manual":
+            t_arr = (
+                np.asarray(manual_tilts, dtype=np.float32)
+                if manual_tilts is not None
+                else default_tilts.copy()
+            )
+            p_arr = (
+                np.asarray(manual_powers, dtype=np.float32)
+                if manual_powers is not None
+                else default_powers.copy()
+            )
+            if len(t_arr) != NUM_CELLS or len(p_arr) != NUM_CELLS:
+                raise ValueError("manual_tilts and manual_powers must have length 9")
+            # Snap manual tilts to nearest supported gain-bank tilt level
+            valid_tilts = np.asarray(TILT_LEVELS, dtype=np.float32)
+            snapped = np.array(
+                [float(valid_tilts[np.argmin(np.abs(valid_tilts - v))]) for v in t_arr],
+                dtype=np.float32,
+            )
+            clipped_p = np.clip(p_arr, POWER_MIN_DBM, POWER_MAX_DBM)
+            kpi_after = _eval_with_faults(bank, snapped, clipped_p, cell_states, partial_drop_db)
             n_evals = 1
         elif model_id == "max_power":
             max_p = np.full(NUM_CELLS, POWER_MAX_DBM, dtype=np.float32)
             kpi_after = _eval_with_faults(bank, default_tilts, max_p, cell_states, partial_drop_db)
             n_evals = 1
         elif model_id == "greedy_tilt":
-            kpi_after, n_evals = self._run_greedy_tilt(bank, control_mask, cell_states, partial_drop_db)
+            kpi_after, n_evals = self._run_greedy_tilt(
+                bank, active_control_mask, cell_states, partial_drop_db
+            )
         elif model_id == "ppo_v1":
-            kpi_after, n_evals = self._run_ppo_v1(bank, control_mask, cell_states, partial_drop_db)
+            kpi_after, n_evals = self._run_ppo_v1(
+                bank, active_control_mask, cell_states, partial_drop_db
+            )
         elif model_id in ("ppo_v2", "sac_v3"):
             kpi_after, n_evals = self._run_v2_or_sac(
-                model_id, agent_seed, bank, control_mask, cell_states, partial_drop_db
+                model_id, agent_seed, bank, active_control_mask, cell_states, partial_drop_db
             )
         elif model_id == "ppo_v3":
-            kpi_after, ppo_trace, n_evals = self._run_ppo_v3_best5(
-                agent_seed, bank, control_mask, cell_states, partial_drop_db
+            kpi_after, ppo_trace, ppo_best_step, n_evals = self._run_ppo_v3_rollout(
+                agent_seed,
+                bank,
+                active_control_mask,
+                cell_states,
+                partial_drop_db,
+                selected_step=ppo_step,
             )
         elif model_id == "hybrid":
             if hybrid_budget not in HYBRID_BUDGETS:
                 hybrid_budget = min(HYBRID_BUDGETS, key=lambda b: abs(b - hybrid_budget))
             snaps = self._run_hybrid_checkpoints(
-                layout_seed, agent_seed, bank, control_mask, cell_states, partial_drop_db
+                layout_seed,
+                agent_seed,
+                bank,
+                active_control_mask,
+                cell_states,
+                partial_drop_db,
+                ue_density_pct=ue_density_pct,
             )
             kpi_after = snaps[hybrid_budget]
             n_evals = int(hybrid_budget)
@@ -770,11 +962,21 @@ class SonGuiEngine:
             ]
         elif model_id == "random_search":
             kpi_after, n_evals = self._run_random_search(
-                layout_seed, bank, control_mask, cell_states, partial_drop_db
+                layout_seed,
+                bank,
+                active_control_mask,
+                cell_states,
+                partial_drop_db,
+                ue_density_pct=ue_density_pct,
             )
         elif model_id == "simulated_annealing":
             kpi_after, n_evals = self._run_simulated_annealing(
-                layout_seed, bank, control_mask, cell_states, partial_drop_db
+                layout_seed,
+                bank,
+                active_control_mask,
+                cell_states,
+                partial_drop_db,
+                ue_density_pct=ue_density_pct,
             )
         else:
             raise ValueError(f"Unsupported model_id: {model_id!r}")
@@ -812,7 +1014,7 @@ class SonGuiEngine:
                 counts["handed_over"] += 1
             ues.append(
                 {
-                    "id": i,
+                    "id": int(ue_indices[i]),
                     "x": round(float(ue_xy[i, 0]), 2),
                     "y": round(float(ue_xy[i, 1]), 2),
                     "status": status,
@@ -850,6 +1052,7 @@ class SonGuiEngine:
                     "sector_idx": sec_idx,
                     "yaw_deg": float(SECTOR_YAWS_DEG[sec_idx]),
                     "fault_state": cell_states[j],
+                    "controlled_as_fault": bool(active_control_mask[j]),
                     "tilt_before": round(float(kpi_before["tilts"][j]), 1),
                     "tilt_after": round(float(kpi_after["tilts"][j]), 1),
                     "power_before": round(float(kpi_before["powers"][j]), 1),
@@ -878,9 +1081,13 @@ class SonGuiEngine:
 
         return {
             "layout_seed": int(layout_seed),
+            "ue_density_pct": int(ue_density_pct),
             "model_id": model_id,
             "agent_seed": int(agent_seed),
             "hybrid_budget": int(hybrid_budget) if model_id == "hybrid" else None,
+            "ppo_step": ppo_step if model_id == "ppo_v3" else None,
+            "ppo_best_step": ppo_best_step,
+            "mask_source": mask_source,
             "partial_drop_db": float(partial_drop_db),
             "has_fault": has_fault,
             "n_ues": int(len(ue_xy)),
@@ -894,6 +1101,125 @@ class SonGuiEngine:
             },
             "ues": ues,
             "cells": cells,
+            "detector": detector_diag,
             "ppo_trace": ppo_trace,
             "hybrid_curve": hybrid_curve,
         }
+
+    # ------------------------------------------------------------------
+    # Frozen Benchmark Explorer (read-only over results/tables/*.csv)
+    # ------------------------------------------------------------------
+    def get_benchmarks(self) -> dict[str, Any]:
+        with self._lock:
+            if self._benchmarks_cache is not None:
+                return self._benchmarks_cache
+
+        payload: dict[str, Any] = {}
+
+        # 1. Final test comparison (layouts 201-203)
+        comp_path = TABLES_DIR / "final_comparison.csv"
+        if comp_path.exists():
+            df = pd.read_csv(comp_path)
+            payload["comparison"] = df.to_dict(orient="records")
+        else:
+            payload["comparison"] = []
+
+        # 2. Paired bootstrap CIs
+        boot_path = TABLES_DIR / "final_bootstrap.csv"
+        if boot_path.exists():
+            df = pd.read_csv(boot_path)
+            payload["bootstrap"] = df.to_dict(orient="records")
+        else:
+            payload["bootstrap"] = []
+
+        # 3. Budget curve (classical + PPO + hybrid aggregated by outage_type, method, budget)
+        budget_series: list[dict[str, Any]] = []
+        bud_path = TABLES_DIR / "final_budget.csv"
+        if bud_path.exists():
+            dfb = pd.read_csv(bud_path)
+            agg = (
+                dfb.groupby(["outage_type", "method", "budget"], as_index=False)["qos_outage_pct"]
+                .mean()
+                .sort_values(["outage_type", "method", "budget"])
+            )
+            for _, row in agg.iterrows():
+                budget_series.append(
+                    {
+                        "outage_type": str(row["outage_type"]),
+                        "method": str(row["method"]),
+                        "budget": int(row["budget"]),
+                        "qos_outage_pct": round(float(row["qos_outage_pct"]), 3),
+                    }
+                )
+        hyb_path = TABLES_DIR / "final_hybrid.csv"
+        if hyb_path.exists():
+            dfh = pd.read_csv(hyb_path)
+            agg_h = (
+                dfh.groupby(["outage_type", "method", "budget"], as_index=False)["qos_outage_pct"]
+                .mean()
+                .sort_values(["outage_type", "method", "budget"])
+            )
+            for _, row in agg_h.iterrows():
+                budget_series.append(
+                    {
+                        "outage_type": str(row["outage_type"]),
+                        "method": str(row["method"]),
+                        "budget": int(row["budget"]),
+                        "qos_outage_pct": round(float(row["qos_outage_pct"]), 3),
+                    }
+                )
+        payload["budget_curve"] = budget_series
+
+        # 4. Closed-loop summary (test)
+        cl_path = TABLES_DIR / "final_closed_loop.csv"
+        if cl_path.exists():
+            dfc = pd.read_csv(cl_path)
+            cl_rows = []
+            for otype, grp in dfc.groupby("outage_type"):
+                cl_rows.append(
+                    {
+                        "outage_type": str(otype),
+                        "oracle_qos_mean": round(float(grp["qos_oracle_pct"].mean()), 2),
+                        "oracle_qos_std": round(float(grp.groupby("agent_seed")["qos_oracle_pct"].mean().std(ddof=1)), 2),
+                        "detected_qos_mean": round(float(grp["qos_detected_pct"].mean()), 2),
+                        "detected_qos_std": round(float(grp.groupby("agent_seed")["qos_detected_pct"].mean().std(ddof=1)), 2),
+                        "qos_gap_pct": round(float(grp["qos_gap_pct"].mean()), 2),
+                        "mask_exact_pct": round(float(grp["mask_exact"].mean()) * 100.0, 2),
+                        "control_exact_pct": round(float(grp["control_mask_exact"].mean()) * 100.0, 2),
+                    }
+                )
+            payload["closed_loop"] = cl_rows
+        else:
+            payload["closed_loop"] = []
+
+        # 5. Stress tests (test)
+        stress_path = TABLES_DIR / "final_stress.csv"
+        if stress_path.exists():
+            dfs = pd.read_csv(stress_path)
+            payload["stress"] = dfs.to_dict(orient="records")
+        else:
+            payload["stress"] = []
+
+        # 6. Detector v3 validation classification report
+        det_path = TABLES_DIR / "detector_v3_val.csv"
+        if det_path.exists():
+            dfd = pd.read_csv(det_path)
+            payload["detector_val"] = dfd.to_dict(orient="records")
+        else:
+            payload["detector_val"] = []
+
+        # 7. Ablation study (validation)
+        abl_path = TABLES_DIR / "ablation_val.csv"
+        if abl_path.exists():
+            dfa = pd.read_csv(abl_path)
+            payload["ablation"] = dfa[dfa["method"] == "best5"].to_dict(orient="records")
+        else:
+            payload["ablation"] = []
+
+        # 8. Official figure list
+        figs = sorted(p.name for p in FIGURES_DIR.glob("*.png")) if FIGURES_DIR.exists() else []
+        payload["figures"] = figs
+
+        with self._lock:
+            self._benchmarks_cache = payload
+        return payload

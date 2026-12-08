@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Literal
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
@@ -11,14 +10,15 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from gui.backend.simulator import CellFaultState, ModelName, SonGuiEngine
+from gui.backend.simulator import CellFaultState, MaskSource, ModelName, SonGuiEngine
+from son.config import FIGURES_DIR
 
 FRONTEND_DIR = Path(__file__).resolve().parents[1] / "frontend"
 
 app = FastAPI(
     title="5G Self-Healing SON — Interactive NOC API",
-    version="1.0.0",
-    description="Read-only live RF simulation and model-comparison API over frozen 5G SON models.",
+    version="2.0.0",
+    description="Read-only live RF simulation, Detector v3 closed-loop, manual sandbox, and benchmark API.",
 )
 
 app.add_middleware(
@@ -43,6 +43,14 @@ class SimulateRequest(BaseModel):
     agent_seed: int = Field(default=42)
     hybrid_budget: int = Field(default=206)
     partial_drop_db: float = Field(default=20.0, ge=1.0, le=40.0)
+    manual_tilts: list[float] | None = Field(default=None, min_length=9, max_length=9)
+    manual_powers: list[float] | None = Field(default=None, min_length=9, max_length=9)
+    mask_source: MaskSource = Field(default="oracle")
+    noise_db: float = Field(default=1.5, ge=0.0, le=6.0)
+    ue_density_pct: int = Field(default=100, ge=25, le=100)
+    noise_seed: int = Field(default=31415)
+    include_detector: bool = Field(default=True)
+    ppo_step: int | None = Field(default=None, ge=0, le=5)
 
 
 @app.get("/api/health")
@@ -55,6 +63,23 @@ def get_meta() -> dict:
     return engine.get_metadata()
 
 
+@app.get("/api/benchmarks")
+def get_benchmarks() -> dict:
+    return engine.get_benchmarks()
+
+
+@app.get("/api/figures/{filename}")
+def get_figure(filename: str) -> FileResponse:
+    # Strict basename-only check so no path traversal is possible
+    safe_name = Path(filename).name
+    if safe_name != filename or not safe_name.endswith(".png"):
+        raise HTTPException(status_code=400, detail="Invalid figure filename")
+    path = FIGURES_DIR / safe_name
+    if not path.exists():
+        raise HTTPException(status_code=404, detail=f"Figure not found: {safe_name}")
+    return FileResponse(str(path), media_type="image/png")
+
+
 @app.post("/api/simulate")
 def run_simulation(req: SimulateRequest) -> dict:
     try:
@@ -65,6 +90,14 @@ def run_simulation(req: SimulateRequest) -> dict:
             agent_seed=req.agent_seed,
             hybrid_budget=req.hybrid_budget,
             partial_drop_db=req.partial_drop_db,
+            manual_tilts=req.manual_tilts,
+            manual_powers=req.manual_powers,
+            mask_source=req.mask_source,
+            noise_db=req.noise_db,
+            ue_density_pct=req.ue_density_pct,
+            noise_seed=req.noise_seed,
+            include_detector=req.include_detector,
+            ppo_step=req.ppo_step,
         )
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
