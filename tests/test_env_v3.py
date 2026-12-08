@@ -92,6 +92,24 @@ def test_double_outage_and_ue_fraction_options(bank):
     assert info2["n_ues"] == int(round(0.5 * n_full))
 
 
+def test_detected_and_physical_masks_can_differ(bank):
+    env = SonCompensationEnvV3([bank])
+    control = np.zeros(NUM_CELLS, dtype=bool)
+    control[0] = True
+    physical = np.zeros(NUM_CELLS, dtype=bool)
+    physical[1] = True
+    _, info = env.reset(
+        seed=1, options={"failed_mask": control, "physical_failed_mask": physical}
+    )
+    assert info["failed_cells"] == ["Site0_Sec0"]
+
+    action = np.array([4] * NUM_CELLS + [5] * NUM_CELLS)
+    env.step(action)
+    assert env.powers[1] == -100.0  # physically failed cell stays off
+    assert env.powers[0] == 40.0  # false alarm keeps its power, unadjusted
+    assert env.powers[2] == 48.0  # healthy cell received the command
+
+
 def test_validation_banks_load_and_run(bank):
     for seed in (401, 402, 403):
         val_bank, _ = load_gain_bank(DATA_DIR / f"gain_bank_seed{seed}.npz")

@@ -110,6 +110,7 @@ class SonCompensationEnvV3(gym.Env):
         self.active_bank_idx = 0
         self.step_count = 0
         self.failed_mask = np.zeros(self.num_cells, dtype=bool)
+        self.physical_mask = np.zeros(self.num_cells, dtype=bool)
         self.tilts = np.full(self.num_cells, self.start_tilt_deg, dtype=np.float32)
         self.powers = np.full(self.num_cells, self.start_power_dbm, dtype=np.float32)
         self.prev_tilt_idx = np.zeros(self.num_cells, dtype=np.int64)
@@ -275,6 +276,13 @@ class SonCompensationEnvV3(gym.Env):
             self.active_bank_idx = int(self.np_random.integers(0, len(self.gain_banks)))
 
         self.failed_mask = self._sample_failed_mask(options)
+        if options is not None and options.get("physical_failed_mask") is not None:
+            physical = np.asarray(options["physical_failed_mask"], dtype=bool)
+            if physical.shape != (self.num_cells,):
+                raise ValueError(f"physical_failed_mask must have shape ({self.num_cells},)")
+            self.physical_mask = physical
+        else:
+            self.physical_mask = self.failed_mask.copy()
 
         if options is not None and "start_tilt_deg" in options:
             self.start_tilt_deg = float(options["start_tilt_deg"])
@@ -291,7 +299,7 @@ class SonCompensationEnvV3(gym.Env):
 
         self.tilts = np.full(self.num_cells, self.start_tilt_deg, dtype=np.float32)
         self.powers = np.full(self.num_cells, self.start_power_dbm, dtype=np.float32)
-        self.powers[self.failed_mask] = FAILED_POWER_DBM
+        self.powers[self.physical_mask] = FAILED_POWER_DBM
         self.prev_tilt_idx, self.prev_power_idx = self._default_indices()
         self.prev_tilt_idx[self.failed_mask] = -1
 
@@ -332,9 +340,9 @@ class SonCompensationEnvV3(gym.Env):
 
         healthy = ~self.failed_mask
         self.tilts = np.where(healthy, self.tilt_levels[tilt_idx], self.tilts).astype(np.float32)
-        self.powers = np.where(
-            healthy, self.power_levels[power_idx], FAILED_POWER_DBM
-        ).astype(np.float32)
+        self.powers = np.where(healthy, self.power_levels[power_idx], self.powers).astype(np.float32)
+        # Cells that are physically down stay down even if the controller missed them.
+        self.powers[self.physical_mask] = FAILED_POWER_DBM
 
         self.prev_tilt_idx = np.where(healthy, tilt_idx, -1).astype(np.int64)
         self.prev_power_idx = np.where(healthy, power_idx, -1).astype(np.int64)

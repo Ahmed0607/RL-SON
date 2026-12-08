@@ -36,6 +36,7 @@ def rollout_v3(
     start_tilt_deg: float = DEFAULT_TILT_DEG,
     start_power_dbm: float = DEFAULT_POWER_DBM,
     ue_fraction: float | None = None,
+    physical_failed_mask: np.ndarray | None = None,
     deterministic: bool = True,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Run one deterministic PPO v3 episode.
@@ -55,6 +56,9 @@ def rollout_v3(
         options={
             "bank_idx": 0,
             "failed_mask": np.asarray(failed_mask, dtype=bool),
+            "physical_failed_mask": (
+                None if physical_failed_mask is None else np.asarray(physical_failed_mask, dtype=bool)
+            ),
             "start_tilt_deg": start_tilt_deg,
             "start_power_dbm": start_power_dbm,
             "ue_fraction": ue_fraction,

@@ -1,0 +1,7 @@
+{
+  "seed": 42,
+  "steps": 200000,
+  "reward": "c",
+  "model_path": "C:\\Users\\Ezzat-PC\\Desktop\\Project\\models\\ppo_v3_dev_rewardc.zip",
+  "monitor_csv": "C:\\Users\\Ezzat-PC\\Desktop\\Project\\results\\runs\\20261208_123430_ppo_v3_rewardc_seed42\\monitor.csv"
+}
