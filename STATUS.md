@@ -1,11 +1,9 @@
 # STATUS
 
-## Current owner / last agent: OpenCode-DeepSeek, 2026-12-07 22:25
+## Current owner / last agent: OpenCode-DeepSeek, 2026-12-08 13:50
 
 ## NEXT ACTION
-Phase N3/N4: run `scripts/train_v3_sweep.py` (rewards a/b/c, 200k steps, val layouts) → pick reward
-by validation QoS, then `scripts/train_v3_all.py` (5 seeds × 500k) → `val_sweep_ppo_v3.csv`,
-hybrid curve and learning curve. Never touch layouts 201–203.
+Phase P: run the phase-N PPO v3 agents (5 seeds, best-of-5) **without retraining** through stress tests on validation layouts 401–403 — double-cell outages (all 36 pairs), UE density (50%/75%), start configuration 5°/43 dBm (8° is not in the action set), and detector noise 0/1.5/3 dB — then write `results/tables/stress_val.csv`, a figure, and update `STATUS.md`. Never touch layouts 201–203.
 
 ## Phase N plan (3 lines, written before coding)
 1. `src/son/envs_v3.py`: `MultiDiscrete([5]*9+[6]*9)` actions, 83-dim rich observation, reward variants a/b/c, best-of-episode tracking; `tests/test_env_v3.py` uses `check_env`.
@@ -30,15 +28,15 @@ hybrid curve and learning curve. Never touch layouts 201–203.
 | K | DONE (branch `phase-k-improvements`) | `docs/protocol.md`, `src/son/config.py`, `tests/test_protocol.py` | Protocol fixed: train `42,101–104,301–316` (21 layouts), validation `401–403`, test `201–203` final-only. `assert_no_test_seeds` guard called by `train_ppo`, `train_sac`, and the SAC sweep; `pytest -q` 20 passed |
 | L | IN_PROGRESS | `data/gain_bank_seed301–316.npz`, `data/gain_bank_seed401–403.npz`, `results/tables/gain_bank_inventory.csv` | Colab T4 built all 19 layouts (84–96 outdoor UEs each); files downloading, then `scripts/validate_gain_banks.py` writes the inventory |
 | M | DONE | `src/son/baselines.py` (budget functions), `src/son/evaluate_budget.py`, `tests/test_budget.py`, `results/tables/budget_curve_val.csv`/`.md`, `results/figures/budget_curve_val.png` | Val layouts 401–403, best-so-far at 5/10/25/50/100/500/2k/20k evaluations. At 2k: SA 8.98% cell / 14.69% site, random 15.79/19.03, CD 15.54/19.54. At 5 evals random wins (28.69/28.10). SA at 2k beats the 20k random reference (13.67/16.86) → that reference is not an upper bound |
-| N | TODO | `src/son/envs_v3.py`, `src/son/train_v3.py`, `models/ppo_v3_*`, `results/tables/val_sweep_*.csv` | Discrete action, rich obs, reward variants, 5 seeds, best-of-5, hybrid |
-| O | TODO | `src/son/detector_v3.py`, `models/fault_detector_v3.pkl`, `results/tables/detector_v3_val.csv` | Non-trivial faults, measurement noise, context features, model comparison |
+| N | DONE | `src/son/envs_v3.py`, `src/son/train_v3.py`, `src/son/evaluate_v3_rl.py`, `src/son/hybrid_v3.py`, `models/ppo_v3_seed*.zip`, `results/tables/val_sweep_ppo_v3.csv`/`.md`, `results/tables/val_sweep_reward*.csv`, `results/tables/budget_curve_hybrid_val.csv`/`.md`, `results/figures/learning_curve_ppo_v3.png`, `results/figures/budget_curve_val_v3.png` | Reward b selected on val (200k, 1 seed). 5 seeds × 500k, best-of-5 at 6 evals: **19.00 ± 0.51% cell / 22.17 ± 0.52% site**; last-step 20.93 / 23.27. Beats every classical method at ≤10 evals (random-10 27.12/27.33, SA-10 31.59/25.42, CD-10 36.19/32.82). Hybrid at 206 evals: 10.91/16.12 vs SA-2000 8.98/14.69 (gap +1.92/+1.43, target met on site, missed by 0.42 pt on cell) |
+| O | DONE | `src/son/detector_v3.py`, `src/son/closed_loop_v3.py`, `data/son_dataset_v3.csv`, `models/fault_detector_v3.pkl`, `results/tables/detector_v3_val.csv`/`.md`, `results/tables/detector_v3_mask_match_val.csv`/`.md`, `results/tables/closed_loop_v3_val.csv`/`.md`, `results/figures/detector_v3_confusion_matrix.png`, `tests/test_detector_v3.py` | 5 fault types, ±1.5 dB noise, 70–100% UE subsets, context features; RF wins val macro-F1 **0.8925** (HistGB 0.8863, ET 0.8862), accuracy 0.9581. Control-mask exact (failed|partial): 89–100% for faults; failed-mask single-cell 57–67% because -20 dB partial is indistinguishable. Closed loop (noise 1.5) QoS gap oracle vs detected **0.00 cell / 0.00 site** (strict failed mask +0.02 cell) |
 | P | TODO | `results/tables/stress_val.csv` + figure | Double-cell outages, UE density, start configuration, detector noise |
 | Q | TODO | `results/tables/ablation_val.csv`, `results/figures/ablation.png` | Ablations, 3 seeds each, validation layouts, 200k steps |
 | R | TODO | `src/son/evaluate_final.py`, `results/tables/final_*` | Final test run once, paired bootstrap CI, closed loop, stress numbers |
 | S | TODO | `docs/REPORT.md`, `docs/VIVA_QA.md`, `docs/presentation_outline.md`, `README.md` | Report, viva Q&A, slides, final README, tag `v3-final` |
 
 ## In-progress marker
-None. Phases K, L, M are complete on branch `phase-k-improvements`. Phase N has not started; its gate is `src/son/envs_v3.py` + `tests/test_env_v3.py`.
+None. Phases K, L, M, N, O are complete on branch `phase-k-improvements`. Phase P has not started; its inputs are `models/ppo_v3_seed*.zip`, `models/fault_detector_v3.pkl`, `src/son/evaluate_v3_rl.py` and `src/son/closed_loop_v3.py`.
 
 ## Decisions
 1. Repo root is `C:\Users\Ezzat-PC\Desktop\Project` (files moved from `drive-download-20261207T132835Z-1-001/` into `data/`, `models/`, and `archive/original_notebooks/`).
@@ -55,6 +53,10 @@ None. Phases K, L, M are complete on branch `phase-k-improvements`. Phase N has 
 12. Phase L: `colab/build_gain_banks.py` gained `--seeds` / `--out-dir` with the old default seed list unchanged. New layouts use the unchanged scene, tower positions/heights and tilt levels; only UE positions differ. Result: 84–96 outdoor UEs per layout (seeds 301–316, 401–403).
 13. Phase M: the 20k-budget curve is CPU-heavy (~28 min per layout), so `src/son/evaluate_budget.py --jobs 3` runs one process per validation layout. Reporting is **best-so-far**: after `b` evaluations each method keeps its best measured configuration, so early-converging searches (coordinate descent) carry their final value forward; `--refill` re-applies this to an existing CSV.
 14. Phase M changed the reference baseline: simulated annealing at 2,000 evaluations (8.98% cell / 14.69% site on val) is the method to beat, not `random_search(2000)` (15.79/19.03). The old "best of 20k = upper bound" label was removed because SA at 2k beats the 20k random draw.
+15. Phase N action space is `MultiDiscrete([5]*9 + [6]*9)` (tilt index 0–20°, power index 34–48 dBm) and the observation is 83-dim. Reward variant b (incremental QoS gain + final bonus) was chosen on validation because it had the best cell QoS at 200k (18.39 vs 19.58 a / 19.41 c) while tying on site; it is not tuned on 201–203.
+16. The 5-seed PPO v3 run was parallelised as 5 processes × 2 threads (`scripts/train_v3_all.py --threads 2`) on the laptop CPU. Wall time ≈ 33 min for 5 × 500k steps including validation and hybrid. Models are frozen after this run.
+17. Phase O uses two mask semantics: `mask_exact` is the diagnostic failed-cell mask; `control_exact` is the safe control mask (failed **or** partial). The closed loop consumes the control mask. Reporting both avoids hiding diagnostic errors behind the safe action.
+18. Phase O labels are computed from the clean KPI while features come from the noisy measurement (Gaussian ±1.5 dB on RSRP/SINR, random 70–100% UE subset). Validation is strictly layouts 401–403; `201–203` are untouched and reserved for `son.evaluate_final.py` (Phase R).
 
 ## Known issues / failed attempts
 - `colab new -s son --gpu T4` hung/timed out when piped; `colab run --gpu T4 --keep --timeout 0 -s son <script>` works reliably. Also, an existing unmanaged Colab T4 session must be stopped (`colab stop -s <id>`) before allocating a new free-tier T4.
@@ -63,6 +65,9 @@ None. Phases K, L, M are complete on branch `phase-k-improvements`. Phase N has 
 - SAC v3 (5 seeds × 150k steps per seed, `train_freq=2`) is a negative result: 20.60 ± 1.26% cell / 22.51 ± 0.63% site QoS outage, i.e. better than `no_action`/`max_power`/`greedy_tilt` but behind PPO v2 (18.28/21.08) and clearly behind `random_search` (14.57/18.59). A `train_freq=1` SAC run was not attempted because it roughly doubles CPU time; do not tune this on layouts 201–203.
 - `nbformat`/`nbconvert` are not installed in `.venv`; the presentation notebook was validated by JSON parsing plus executing all code cells with a stubbed `IPython.display`. It needs a Jupyter/VS Code kernel to render interactively.
 - Phase L blocker (resolved 2026-12-07): `data/gain_bank_seed301–316.npz` and `401–403.npz` did not exist before this session; all 19 were built on Colab and validated.
+- PPO v3 target check (Phase N): best-of-5 beats every classical method at ≤10 evaluations on validation. It does **not** beat SA-2000 with 6 evaluations (19.00/22.17 vs 8.98/14.69) — that was never the target. Hybrid at 206 evaluations is +1.92 pt cell / +1.43 pt site from SA-2000; the cell gap misses the +1.5 pt goal by 0.42 pt.
+- Detector v3: `-20 dB` partial faults are nearly indistinguishable from full outages, so single-cell failed-mask exact match is 57–67%. The safe control mask (failed|partial) recovers 89–94% and the closed-loop QoS gap is 0.00 pt; this limitation is documented in `docs/results.md` §7, not hidden.
+- `models/fault_detector_v3.pkl` is ~33 MB (300-tree RF). If repo size becomes a problem, switch to HistGB (0.8863 macro-F1, ~1 MB) — do not silently swap it.
 
 ## Commands that work on this machine
 ```powershell
@@ -76,6 +81,10 @@ powershell -ExecutionPolicy Bypass -File scripts\run_sac_v3.ps1
 .\.venv\Scripts\python.exe scripts\validate_gain_banks.py
 .\.venv\Scripts\python.exe -m son.evaluate_budget --split val --jobs 3
 .\.venv\Scripts\python.exe -m son.evaluate_budget --split val --refill
+.\.venv\Scripts\python.exe scripts\train_v3_all.py --reward b --steps 500000 --threads 2
+.\.venv\Scripts\python.exe -m son.train_v3 --seed 42 --steps 500000 --reward b --threads 2
+.\.venv\Scripts\python.exe -m son.detector_v3
+.\.venv\Scripts\python.exe -m son.closed_loop_v3 --noise-db 1.5
 & "$env:USERPROFILE\.local\bin\colab.exe" run --gpu T4 --keep --timeout 0 -s son colab/build_gain_banks.py --seeds 301 302 303
 & "$env:USERPROFILE\.local\bin\colab.exe" stop -s son
 ```
@@ -84,11 +93,11 @@ powershell -ExecutionPolicy Bypass -File scripts\run_sac_v3.ps1
 - [x] K protocol + guard
 - [x] L 19 new layouts
 - [x] M budget curve (val)
-- [ ] N RL v3 (N1–N7 as needed)
-- [ ] O detector v3
+- [x] N RL v3 (N1–N7 as needed)
+- [x] O detector v3
 - [ ] P stress tests
 - [ ] Q ablation
 - [ ] R final evaluation (once)
 - [ ] S report/README/viva
-- [x] `pytest -q` green (25 passed after Phase M)
+- [x] `pytest -q` green (43 passed after Phase O)
 - [x] no FROZEN item changed (`git diff archive/ data/gain_bank_clean.npz src/son/kpi.py` is empty)

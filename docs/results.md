@@ -87,3 +87,67 @@ Four things follow from this curve, and all of them change how the RL result mus
 4. **"Best of 20k" is not an upper bound**: a second 20k random draw gives essentially the same result (13.67% / 16.86% vs 13.84% / 17.11%), and simulated annealing at 2,000 evaluations beats it by 5.9 / 2.9 points. The Phase M plan called it a "near-oracle upper bound"; that label is wrong and is not used anywhere in this repo.
 
 Consequence for Phase N: the target to beat on validation layouts is **simulated annealing at 2,000 evaluations (8.98% cell / 14.69% site)**, not `random_search(2000)`, and a hybrid RL + local-search method has to be measured against it at equal budget.
+
+## 6. PPO v3 — Discrete Actions, Rich Observation, 5 Seeds (`results/tables/val_sweep_ppo_v3.md`)
+
+The v3 agent chooses one of 5 tilt levels and one of 6 power levels per cell (`MultiDiscrete([5]*9+[6]*9)`), sees an 83-dim observation (failed mask, tilt/power indices, per-cell QoS/load/mean SINR/mean RSRP, step fraction, base QoS, previous action) and is trained on the 21 training layouts only. Reward variant **b** (incremental QoS gain + final bonus) was selected on validation at 200k steps: cell 18.39 / site 20.69, vs variant a 19.58 / 20.56 and variant c 19.41 / 20.69 (`results/tables/val_sweep_reward_summary.csv`). The final run is 5 agent seeds x 500k steps, `DummyVecEnv` with 8 envs, MLP `[128,128]`, `n_steps=1024`, `batch=256`, `ent_coef=0.01`, linear LR from `3e-4`.
+
+| Outage | PPO last-step | PPO best-of-5 (6 evals) | Mean SINR | P5 SINR | Throughput |
+|:--|--:|--:|--:|--:|--:|
+| cell | 20.93 +/- 0.74 | **19.00 +/- 0.51** | 11.56 +/- 0.24 | 0.26 +/- 0.15 | 310.80 +/- 6.85 |
+| site | 23.27 +/- 0.77 | **22.17 +/- 0.52** | 7.41 +/- 0.09 | -38.59 +/- 0.16 | 250.91 +/- 7.35 |
+
+Best-of-5 is the fair 5-evaluation protocol (plus the initial outage measurement = 6 points on the budget curve). At that budget the strongest classical methods on validation are random search at 10 evaluations (27.12% cell) and simulated annealing at 10 evaluations (25.42% site). PPO v3 best-of-5 is **8.1 points better on cell and 3.3 points better on site** than those, and 9.7 / 5.9 points better than random-5. This is the first configuration in the project that wins the equal-budget comparison on validation.
+
+Hybrid (PPO best-of-5 warm start + simulated annealing, `results/tables/budget_curve_hybrid_val.md`):
+
+| Total evaluations | 6 (PPO) | 26 | 51 | 96 | 206 |
+|:--|--:|--:|--:|--:|--:|
+| cell QoS outage % | 19.00 | 16.63 | 15.10 | 12.82 | **10.91** |
+| site QoS outage % | 22.17 | 19.59 | 18.54 | 17.17 | **16.12** |
+
+Against SA-2000 (8.98% cell / 14.69% site) the hybrid at 206 evaluations is **+1.92 points on cell and +1.43 points on site**. The Phase N target was "within +1.5 points using <=200 evaluations": it is met on site and missed by 0.42 points on cell. Reported as measured, not rounded into the target.
+
+## 7. Fault Detector v3 — Partial Faults, Noise and Context Features (`results/tables/detector_v3_val.md`)
+
+Phase O rebuilds the detector on the same scene and gain banks but with non-trivial faults: single-cell outage, full-site outage, **partial power reduction** of 6/10/20 dB on one cell, a random **double-cell outage**, plus healthy. Per-cell labels are `healthy / failed / partial / degraded_neighbor`. Each measurement uses a random 70-100% subset of the layout's UEs and Gaussian noise of +/-1.5 dB on RSRP and SINR; labels come from the clean KPI so that noise cannot change the ground truth. The split is strictly by layout seed: train `42,101-104,301-316`, validation `401-403`; layouts `201-203` are not touched.
+
+| Model | Macro-F1 | Accuracy |
+|:--|--:|--:|
+| Random forest (300 trees) | **0.8925** | 0.9581 |
+| Hist gradient boosting | 0.8863 | 0.9566 |
+| Extra trees | 0.8862 | 0.9525 |
+
+The selected random forest reaches healthy 0.985 F1, failed 0.893, partial 0.783 and degraded-neighbor 0.909 on validation (`results/tables/detector_v3_val.csv`, confusion matrix `results/figures/detector_v3_confusion_matrix.png`).
+
+Exact mask match (`results/tables/detector_v3_mask_match_val.md`, % of scenarios where the whole 9-cell mask is correct):
+
+| Noise | Fault type | Failed mask exact | Control mask exact |
+|--:|:--|--:|--:|
+| 0 dB | healthy | 94.4 | 66.7 |
+| 0 dB | single-cell | 57.4 | 94.4 |
+| 0 dB | site | 100.0 | 100.0 |
+| 0 dB | partial | 92.0 | 84.0 |
+| 0 dB | double | 88.9 | 88.9 |
+| 1.5 dB | single-cell | 63.0 | 88.9 |
+| 1.5 dB | site | 100.0 | 100.0 |
+| 1.5 dB | partial | 88.9 | 88.3 |
+| 1.5 dB | double | 91.7 | 92.6 |
+| 3 dB | single-cell | 66.7 | 90.7 |
+| 3 dB | site | 100.0 | 100.0 |
+| 3 dB | partial | 88.3 | 81.5 |
+| 3 dB | double | 88.9 | 90.7 |
+
+Two honest observations explain the table:
+
+1. **A 20 dB partial reduction is not observable as different from a full outage.** The cell loses almost all its traffic and its RSRP drops by a large amount whether the power is 28 dBm or -100 dBm. The exact failed-mask match for `-20 dB` partial scenarios falls to 77.8 / 68.5 / 66.7% at 0 / 1.5 / 3 dB noise, while `-6 dB` and `-10 dB` partial scenarios stay at 98-100%; the model labels the strongest partial faults `failed` and some failed cells `partial`. The diagnostic failed-mask match for single-cell outages is therefore only 57-67%, but the *control* mask (failed or partial) is 89-94% correct. The closed loop consumes the control mask, so this mislabeling does not change the safe action.
+2. **"Degraded neighbor" is hard because it is a consequence, not a cause.** A neighbouring cell that absorbs traffic can look degraded in SINR/load, while a low-traffic healthy cell with 0 connected UEs looks similar to a failed one. Adding per-layout healthy baselines, delta/ratio features and rank/median context raised macro-F1 from 0.66 (global baseline) to 0.89, but the class boundary remains the noisiest one along with partial.
+
+Closed loop with the noisy (1.5 dB) detector and the 5 PPO v3 seeds on validation (`results/tables/closed_loop_v3_val.csv`):
+
+| Outage | Failed mask exact | Control mask exact | QoS oracle | QoS detected | Gap | QoS strict-mask | Gap |
+|:--|--:|--:|--:|--:|--:|--:|--:|
+| cell | 59.3 | 100.0 | 19.00 | 19.00 | 0.00 | 19.01 | +0.02 |
+| site | 100.0 | 100.0 | 22.17 | 22.17 | 0.00 | 22.17 | 0.00 |
+
+The detector's failed-class misses on single cells do not cost QoS because (a) the env keeps the physically failed cell's power at -100 dBm even when the controller does not know it failed, and (b) the missed cells are labelled `partial`, which is still excluded by the control mask. The strict "failed only" mask is also reported and changes the result by +0.02 points. This is a property of this fault model, not a claim that detector errors never matter: a false alarm on a healthy cell would leave that cell at 48 dBm and is the error direction to watch in Phase P.
