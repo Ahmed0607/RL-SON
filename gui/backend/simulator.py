@@ -85,6 +85,7 @@ HYBRID_BUDGETS: tuple[int, ...] = (6, 26, 51, 96, 206, 506, 1030)
 HYBRID_BASE_EXTRA_BUDGETS: tuple[int, ...] = (20, 45, 90, 200)
 HYBRID_EXTENDED_EXTRA: dict[int, int] = {506: 500, 1030: 1024}
 CLASSICAL_BUDGET = 2000
+CLASSICAL_CURVE_CHECKPOINTS: tuple[int, ...] = (1, 6, 10, 26, 51, 100, 206, 506, 1030, 2000)
 DETECTOR_V3_PATH = MODELS_DIR / "fault_detector_v3.pkl"
 
 
@@ -852,6 +853,53 @@ class SonGuiEngine:
         self._search_cache.set(cache_key, snapshots)
         return snapshots
 
+    def _run_random_search_checkpoints(
+        self,
+        layout_seed: int,
+        bank: dict[float, np.ndarray],
+        control_mask: np.ndarray,
+        cell_states: list[str],
+        partial_drop_db: float,
+        ue_density_pct: int,
+        budget: int = CLASSICAL_BUDGET,
+    ) -> dict[int, dict[str, Any]]:
+        """Run random search once and record best-so-far KPIs at classical budget checkpoints."""
+        cache_key = (
+            "random_search_curve",
+            layout_seed,
+            ue_density_pct,
+            tuple(cell_states),
+            tuple(bool(x) for x in control_mask),
+            float(partial_drop_db),
+            budget,
+        )
+        cached = self._search_cache.get(cache_key)
+        if cached is not None:
+            return cached
+
+        rng = np.random.default_rng(layout_seed)
+        tilt_arr = np.asarray(TILT_LEVELS, dtype=np.float32)
+        cp_set = {cp for cp in CLASSICAL_CURVE_CHECKPOINTS if cp <= budget}
+        cp_set.add(budget)
+        snapshots: dict[int, dict[str, Any]] = {}
+        best_kpi: dict[str, Any] | None = None
+        best_sc = (float("inf"), float("inf"))
+        for step in range(1, budget + 1):
+            tilts = tilt_arr[rng.integers(0, len(tilt_arr), size=NUM_CELLS)]
+            powers = rng.uniform(POWER_MIN_DBM, POWER_MAX_DBM, size=NUM_CELLS).astype(np.float32)
+            powers = _apply_physical_faults(powers, cell_states, partial_drop_db)
+            kpi = compute_kpis(mix_gain_bank(bank, tilts), tilts, powers)
+            sc = _score(kpi)
+            if sc < best_sc:
+                best_sc = sc
+                best_kpi = kpi
+            if step in cp_set:
+                assert best_kpi is not None
+                snapshots[step] = best_kpi
+        assert best_kpi is not None
+        self._search_cache.set(cache_key, snapshots)
+        return snapshots
+
     def _run_random_search(
         self,
         layout_seed: int,
@@ -862,6 +910,18 @@ class SonGuiEngine:
         ue_density_pct: int,
         budget: int = CLASSICAL_BUDGET,
     ) -> tuple[dict[str, Any], int]:
+        if budget == CLASSICAL_BUDGET:
+            snaps = self._run_random_search_checkpoints(
+                layout_seed,
+                bank,
+                control_mask,
+                cell_states,
+                partial_drop_db,
+                ue_density_pct,
+                budget=budget,
+            )
+            return snaps[budget], budget
+
         cache_key = (
             "random_search",
             layout_seed,
@@ -892,6 +952,81 @@ class SonGuiEngine:
         self._search_cache.set(cache_key, best_kpi)
         return best_kpi, budget
 
+    def _run_simulated_annealing_checkpoints(
+        self,
+        layout_seed: int,
+        bank: dict[float, np.ndarray],
+        control_mask: np.ndarray,
+        cell_states: list[str],
+        partial_drop_db: float,
+        ue_density_pct: int,
+        budget: int = CLASSICAL_BUDGET,
+    ) -> tuple[dict[int, dict[str, Any]], int]:
+        """Run simulated annealing once and record best-so-far KPIs at classical budget checkpoints."""
+        cache_key = (
+            "simulated_annealing_curve",
+            layout_seed,
+            ue_density_pct,
+            tuple(cell_states),
+            tuple(bool(x) for x in control_mask),
+            float(partial_drop_db),
+            budget,
+        )
+        cached = self._search_cache.get(cache_key)
+        if cached is not None:
+            return cached
+
+        healthy = np.where(~control_mask)[0]
+        cur_tilts = np.full(NUM_CELLS, DEFAULT_TILT_DEG, dtype=np.float32)
+        cur_powers = _apply_physical_faults(
+            np.full(NUM_CELLS, DEFAULT_POWER_DBM, dtype=np.float32),
+            cell_states,
+            partial_drop_db,
+        )
+        cur_kpi = compute_kpis(mix_gain_bank(bank, cur_tilts), cur_tilts, cur_powers)
+        cp_list = [cp for cp in CLASSICAL_CURVE_CHECKPOINTS if cp <= budget]
+        if budget not in cp_list:
+            cp_list.append(budget)
+        if len(healthy) == 0:
+            snapshots = {cp: cur_kpi for cp in cp_list}
+            res = (snapshots, 1)
+            self._search_cache.set(cache_key, res)
+            return res
+
+        cp_set = set(cp_list)
+        snapshots = {}
+        best_kpi = cur_kpi
+        best_sc = _score(cur_kpi)
+        if 1 in cp_set:
+            snapshots[1] = best_kpi
+
+        rng = np.random.default_rng(layout_seed)
+        t0, t_end = 1.0, 0.01
+        for step in range(2, budget + 1):
+            temp = t0 * (t_end / t0) ** ((step - 1) / max(budget - 1, 1))
+            j = int(healthy[rng.integers(0, len(healthy))])
+            cand_tilts = cur_tilts.copy()
+            cand_powers = cur_powers.copy()
+            if rng.random() < 0.5:
+                cand_tilts[j] = float(TILT_LEVELS[rng.integers(0, len(TILT_LEVELS))])
+            else:
+                cand_powers[j] = float(POWER_LEVELS[rng.integers(0, len(POWER_LEVELS))])
+            cand_powers = _apply_physical_faults(cand_powers, cell_states, partial_drop_db)
+            kpi = compute_kpis(mix_gain_bank(bank, cand_tilts), cand_tilts, cand_powers)
+            delta = float(kpi["qos_outage_pct"]) - float(cur_kpi["qos_outage_pct"])
+            if delta <= 0.0 or rng.random() < float(np.exp(-delta / max(temp, 1e-9))):
+                cur_tilts, cur_powers, cur_kpi = cand_tilts, cand_powers, kpi
+            sc = _score(kpi)
+            if sc < best_sc:
+                best_sc = sc
+                best_kpi = kpi
+            if step in cp_set:
+                snapshots[step] = best_kpi
+
+        res = (snapshots, budget)
+        self._search_cache.set(cache_key, res)
+        return res
+
     def _run_simulated_annealing(
         self,
         layout_seed: int,
@@ -902,6 +1037,18 @@ class SonGuiEngine:
         ue_density_pct: int,
         budget: int = CLASSICAL_BUDGET,
     ) -> tuple[dict[str, Any], int]:
+        if budget == CLASSICAL_BUDGET:
+            snaps, n_evals = self._run_simulated_annealing_checkpoints(
+                layout_seed,
+                bank,
+                control_mask,
+                cell_states,
+                partial_drop_db,
+                ue_density_pct,
+                budget=budget,
+            )
+            return snaps[budget], n_evals
+
         cache_key = (
             "simulated_annealing",
             layout_seed,
@@ -1483,7 +1630,7 @@ class SonGuiEngine:
 
         scenario_label, scenario_list = self._resolve_benchmark_scenarios(scenario_mode, cell_states)
         cache_key = (
-            "live_bench_v1",
+            "live_bench_v2",
             int(layout_seed),
             scenario_mode,
             tuple(scenario_list[0]) if scenario_mode == "custom" else None,
@@ -1521,10 +1668,14 @@ class SonGuiEngine:
             }
             ppo_curve_buckets: dict[int, list[dict[str, Any]]] = {b: [] for b in PPO_BUDGETS}
             hybrid_curve_buckets: dict[int, list[dict[str, Any]]] = {b: [] for b in HYBRID_BUDGETS}
+            random_curve_buckets: dict[int, list[dict[str, Any]]] = {b: [] for b in CLASSICAL_CURVE_CHECKPOINTS}
+            sa_curve_buckets: dict[int, list[dict[str, Any]]] = {b: [] for b in CLASSICAL_CURVE_CHECKPOINTS}
             eval_counts: dict[str, list[int]] = {k: [] for k in buckets}
             timings_ms: dict[str, list[float]] = {k: [] for k in buckets}
             ppo_timings_ms: dict[int, list[float]] = {b: [] for b in PPO_BUDGETS}
             hybrid_timings_ms: dict[int, list[float]] = {b: [] for b in HYBRID_BUDGETS}
+            rs_timings_ms: dict[int, list[float]] = {b: [] for b in CLASSICAL_CURVE_CHECKPOINTS}
+            sa_timings_ms: dict[int, list[float]] = {b: [] for b in CLASSICAL_CURVE_CHECKPOINTS}
 
             for sc_idx, sc_states in enumerate(scenario_list):
                 true_ctrl = np.array([s != "healthy" for s in sc_states], dtype=bool)
@@ -1626,9 +1777,9 @@ class SonGuiEngine:
                         hybrid_curve_buckets[b].append(hyb_snaps[b])
                         hybrid_timings_ms[b].append(elapsed_h * (b / max(HYBRID_BUDGETS)))
 
-                # 9. Random Search (2,000)
+                # 9. Random Search (1..2,000 curve)
                 t0 = time.perf_counter()
-                k_rs, n_rs = self._run_random_search(
+                rs_snaps = self._run_random_search_checkpoints(
                     layout_seed,
                     bank,
                     ctrl_mask,
@@ -1636,13 +1787,17 @@ class SonGuiEngine:
                     partial_drop_db,
                     ue_density_pct=ue_density_pct,
                 )
-                timings_ms["random_search"].append((time.perf_counter() - t0) * 1000.0)
-                buckets["random_search"].append(k_rs)
-                eval_counts["random_search"].append(n_rs)
+                elapsed_rs = (time.perf_counter() - t0) * 1000.0
+                timings_ms["random_search"].append(elapsed_rs)
+                buckets["random_search"].append(rs_snaps[CLASSICAL_BUDGET])
+                eval_counts["random_search"].append(CLASSICAL_BUDGET)
+                for b in CLASSICAL_CURVE_CHECKPOINTS:
+                    random_curve_buckets[b].append(rs_snaps[b])
+                    rs_timings_ms[b].append(elapsed_rs * (b / CLASSICAL_BUDGET))
 
-                # 10. Simulated Annealing (2,000)
+                # 10. Simulated Annealing (1..2,000 curve)
                 t0 = time.perf_counter()
-                k_sa, n_sa = self._run_simulated_annealing(
+                sa_snaps, n_sa = self._run_simulated_annealing_checkpoints(
                     layout_seed,
                     bank,
                     ctrl_mask,
@@ -1650,9 +1805,13 @@ class SonGuiEngine:
                     partial_drop_db,
                     ue_density_pct=ue_density_pct,
                 )
-                timings_ms["simulated_annealing"].append((time.perf_counter() - t0) * 1000.0)
-                buckets["simulated_annealing"].append(k_sa)
+                elapsed_sa = (time.perf_counter() - t0) * 1000.0
+                timings_ms["simulated_annealing"].append(elapsed_sa)
+                buckets["simulated_annealing"].append(sa_snaps[CLASSICAL_BUDGET])
                 eval_counts["simulated_annealing"].append(n_sa)
+                for b in CLASSICAL_CURVE_CHECKPOINTS:
+                    sa_curve_buckets[b].append(sa_snaps[b])
+                    sa_timings_ms[b].append(elapsed_sa * (b / CLASSICAL_BUDGET))
 
             cached_core = {
                 "healthy_ref": self._agg_kpi_list([kpi_healthy]),
@@ -1683,6 +1842,26 @@ class SonGuiEngine:
                         "compute_ms": round(float(np.mean(hybrid_timings_ms[b])), 2),
                     }
                     for b, v in hybrid_curve_buckets.items()
+                    if v
+                },
+                "random_curve_full": {
+                    b: {
+                        **self._agg_kpi_list(v),
+                        "budget": int(b),
+                        "n_evaluations": int(b),
+                        "compute_ms": round(float(np.mean(rs_timings_ms[b])), 2),
+                    }
+                    for b, v in random_curve_buckets.items()
+                    if v
+                },
+                "sa_curve_full": {
+                    b: {
+                        **self._agg_kpi_list(v),
+                        "budget": int(b),
+                        "n_evaluations": int(b),
+                        "compute_ms": round(float(np.mean(sa_timings_ms[b])), 2),
+                    }
+                    for b, v in sa_curve_buckets.items()
                     if v
                 },
             }
@@ -1821,6 +2000,8 @@ class SonGuiEngine:
             "kind": "subtotal",
         })
 
+        rs_full = cached_core["random_curve_full"]
+        sa_full = cached_core["sa_curve_full"]
         total_ms = (time.perf_counter() - t_start) * 1000.0
         return {
             "layout_seed": int(layout_seed),
@@ -1839,5 +2020,7 @@ class SonGuiEngine:
             "methods": methods,
             "ppo_curve": [ppo_full[b] for b in PPO_BUDGETS if b in ppo_full],
             "hybrid_curve": [hyb_full[b] for b in HYBRID_BUDGETS if b in hyb_full],
+            "random_curve": [rs_full[b] for b in CLASSICAL_CURVE_CHECKPOINTS if b in rs_full],
+            "sa_curve": [sa_full[b] for b in CLASSICAL_CURVE_CHECKPOINTS if b in sa_full],
             "waterfall": waterfall,
         }

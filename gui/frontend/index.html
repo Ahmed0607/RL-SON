@@ -627,11 +627,38 @@
               <!-- Pattern 1: 4-Column Executive Bento KPI Row -->
               <section class="bento-kpi-row" id="bench-kpi-row"></section>
 
+              <!-- HERO STAGE: Full-Width All-Models Evaluation Budget Frontier -->
+              <section id="bench-hero-frontier-card" class="card bench-card bench-hero-frontier-card">
+                <div class="bench-card-head">
+                  <div>
+                    <h2 class="card-title">1. All-Models Evaluation Budget Frontier (1 → 2,000 Evals)</h2>
+                    <span class="card-sub">Full comparison across every RL policy, Hybrid PPO+SA, Greedy Tilt, Random Search, Simulated Annealing &amp; baselines on log-scale evaluation budget</span>
+                  </div>
+                  <div class="seg-track seg-sm" id="bench-frontier-metric" aria-label="Select Y-axis comparison metric">
+                    <button type="button" class="seg-btn active" data-fm="qos">QoS Outage %</button>
+                    <button type="button" class="seg-btn" data-fm="sinr">Mean SINR (dB)</button>
+                    <button type="button" class="seg-btn" data-fm="tp">Throughput (Mbps)</button>
+                  </div>
+                </div>
+
+                <!-- Interactive Click-to-Toggle / Hover-to-Highlight Legend Pills -->
+                <div id="bench-frontier-legend" class="frontier-legend-bar" aria-label="Toggle or highlight model series"></div>
+
+                <!-- Wide Pure SVG Chart Stage + Interactive Tooltip -->
+                <div id="bench-frontier-stage" class="frontier-stage">
+                  <div id="bench-live-budget-svg" class="svg-chart-wrap frontier-svg-wrap"></div>
+                  <div id="bench-frontier-tooltip" class="frontier-tooltip hidden" role="tooltip"></div>
+                </div>
+
+                <!-- Pinned Model Spotlight Readout + Load on Map Action -->
+                <div id="bench-frontier-spotlight" class="frontier-spotlight inset-tile"></div>
+              </section>
+
               <!-- Pattern 6: 2x2 Interactive SVG Scatter / Quadrant Matrix (7-col + 5-col) -->
               <section class="card bench-card">
                 <div class="bench-card-head">
                   <div>
-                    <h2 class="card-title">1. Efficiency vs. Optimality Quadrant Matrix</h2>
+                    <h2 class="card-title">2. Efficiency vs. Optimality Quadrant Matrix</h2>
                     <span class="card-sub">X: Network Evaluations (log scale, left = faster) · Y: QoS Recovery (pp, higher = better) · Bubble Area: Throughput (Mbps)</span>
                   </div>
                   <div class="seg-track seg-sm" id="bench-quad-filter">
@@ -648,12 +675,12 @@
                 </div>
               </section>
 
-              <!-- Pattern 8: Multi-Stage Recovery Waterfall (7-col) + Live Budget Frontier & Goal Bars (5-col) -->
+              <!-- Pattern 8: Multi-Stage Recovery Waterfall (7-col) + Goal vs. Actual All Models (5-col) -->
               <section class="waterfall-split-grid">
                 <article class="card bench-card wf-col">
                   <div class="bench-card-head">
                     <div>
-                      <h2 class="card-title">2. Multi-Stage QoS Recovery Waterfall</h2>
+                      <h2 class="card-title">3. Multi-Stage QoS Recovery Waterfall</h2>
                       <span class="card-sub">How outage degrades coverage and how each RL / SA stage recovers users</span>
                     </div>
                     <span id="wf-summary-badge" class="status-badge badge-emerald font-mono">--</span>
@@ -664,11 +691,10 @@
                 <article class="card bench-card goal-col">
                   <div class="bench-card-head">
                     <div>
-                      <h2 class="card-title">3. Live Budget Curve &amp; Goal vs. Actual</h2>
-                      <span class="card-sub">Dashed target = Simulated Annealing (2,000 evals)</span>
+                      <h2 class="card-title">4. Goal vs. Actual (All Models vs. SA-2000)</h2>
+                      <span class="card-sub">Dashed reference = Simulated Annealing (2,000 evals) target</span>
                     </div>
                   </div>
-                  <div id="bench-live-budget-svg" class="svg-chart-wrap"></div>
                   <div id="bench-goal-bars" class="goal-bars-card inset-tile"></div>
                 </article>
               </section>
@@ -677,7 +703,7 @@
               <section class="card bench-card">
                 <div class="bench-card-head">
                   <div>
-                    <h2 class="card-title">4. Per-Cell Intensity Matrix (9 Cells × All Controllers)</h2>
+                    <h2 class="card-title">5. Per-Cell Intensity Matrix (9 Cells × All Controllers)</h2>
                     <span class="card-sub">Hover any tile to inspect cell-level QoS outage, mean SINR, or UE load under that controller</span>
                   </div>
                   <div class="seg-track seg-sm" id="bench-heatmap-metric">
@@ -696,7 +722,7 @@
               <section class="card bench-card bench-table-card">
                 <div class="bench-card-head">
                   <div>
-                    <h2 class="card-title">5. Live Controller Leaderboard</h2>
+                    <h2 class="card-title">6. Live Controller Leaderboard</h2>
                     <span class="card-sub">Click &ldquo;Open on Map&rdquo; to jump straight to Live NOC with that exact controller and budget</span>
                   </div>
                 </div>
