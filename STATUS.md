@@ -71,6 +71,7 @@ None. Phase Q is complete; Phase R code is written (`src/son/evaluate_final.py`,
 22. Phase Q uses 200k steps for every arm (including the reference), not the 500k of the frozen Phase N agents. This keeps the 21-run sweep at ~65 min; cross-budget comparisons to Phase N are explicitly avoided in `docs/results.md` §9.
 23. Phase Q omitted the optional behaviour-cloning warm-start arm, as instructed, because the 7 planned one-factor arms already completed. The best-of-5 axis is a paired comparison from the same rollout and needs no retraining.
 24. Phase Q keeps the full 21-layout set as the reference after the layout arms confirmed it is the best site-outage configuration; no model was retrained or replaced on the basis of the test layouts (untouched).
+25. Phase R dry run (`--dry-run`, validation layouts 401-403, budgets 20/20, hybrid 8/11, bootstrap 200): all code paths wrote `results/runs/20261208_170646_dry_run_phase_r/`. The produced `dryrun_ppo_raw.csv` and `dryrun_stress_raw.csv` are byte-identical (SHA256) to the existing `val_sweep_ppo_v3.csv` and `stress_val_raw.csv`, which confirms the frozen-model, scenario, UE-subset and stress logic. No 201-203 data was read by the dry run.
 
 ## Known issues / failed attempts
 - `colab new -s son --gpu T4` hung/timed out when piped; `colab run --gpu T4 --keep --timeout 0 -s son <script>` works reliably. Also, an existing unmanaged Colab T4 session must be stopped (`colab stop -s <id>`) before allocating a new free-tier T4.

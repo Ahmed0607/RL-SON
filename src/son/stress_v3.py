@@ -195,10 +195,17 @@ def run_stress_tests(
     reward: str = "b",
     out_csv=None,
     force: bool = False,
+    allow_test_seeds: bool = False,
 ) -> pd.DataFrame:
-    """Run all stress axes and write the raw + summary tables."""
+    """Run all stress axes and write the raw + summary tables.
+
+    ``allow_test_seeds`` exists only for the single Phase R final run
+    (:mod:`son.evaluate_final`); every development call keeps the default
+    guard and therefore cannot touch layouts 201-203.
+    """
     split_seeds = tuple(int(s) for s in split_seeds)
-    assert_no_test_seeds(split_seeds)
+    if not allow_test_seeds:
+        assert_no_test_seeds(split_seeds)
     out_csv = out_csv or (TABLES_DIR / "stress_val.csv")
     raw_csv = out_csv.with_name(out_csv.stem + "_raw.csv")
     if out_csv.exists() and not force:
@@ -343,7 +350,11 @@ def _summarize(raw: pd.DataFrame) -> pd.DataFrame:
     return grouped.sort_values(["stress", "setting", "outage_type", "method"]).reset_index(drop=True)
 
 
-def plot_stress(summary: pd.DataFrame, out_png=None) -> None:
+def plot_stress(
+    summary: pd.DataFrame,
+    out_png=None,
+    title: str = "PPO v3 stress tests on validation layouts 401-403",
+) -> None:
     out_png = out_png or (FIGURES_DIR / "stress_val.png")
     colors = {"ppo_v3_best5": "#0F4C81", "no_action": "#95a5a6", "max_power": "#e67e22"}
     labels = {"ppo_v3_best5": "PPO v3 best-of-5", "no_action": "No action", "max_power": "Max power"}
@@ -376,7 +387,7 @@ def plot_stress(summary: pd.DataFrame, out_png=None) -> None:
         ax.set_ylabel("QoS outage (%)")
         ax.grid(True, axis="y", linestyle="--", alpha=0.35)
     axes[0].legend(fontsize=8, frameon=False)
-    fig.suptitle("PPO v3 stress tests on validation layouts 401-403", fontweight="bold")
+    fig.suptitle(title, fontweight="bold")
     plt.tight_layout()
     out_png.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(out_png, dpi=200)
