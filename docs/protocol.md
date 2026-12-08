@@ -43,9 +43,19 @@ One **network evaluation** is one call that measures the KPIs of one candidate c
 | Random search of size `N` | `N` |
 | Coordinate descent / simulated annealing | Number of candidate configurations evaluated |
 | Best-of-many upper bound | Budget passed to the search |
-| Hybrid (RL + search) | 5 + extra search evaluations |
+| Hybrid (RL + search) | 6 + extra search evaluations (see below) |
 
 All budget comparisons report QoS outage (%) at equal evaluation counts. Decision latency and wall-clock time are reported separately and never conflated with the number of network evaluations.
+
+### Initial-outage measurement (Phase N7)
+
+The controller must measure the KPIs of the outage **before** choosing an action. From Phase N onward that measurement is counted as one evaluation everywhere:
+
+- A PPO v3 episode therefore costs **6** evaluations on the budget curve (1 initial measurement + 5 policy steps). Its `best-of-5` result is plotted at 6.
+- A hybrid run costs **6 + B**, where `B` is the number of simulated-annealing evaluations *after* the PPO configuration (the first of those `B` re-measures the starting configuration).
+- Coordinate descent and simulated annealing in Phase M measure the default starting configuration as their evaluation #1. Random search spends the whole budget on random candidates and has no separate initial measurement.
+
+The hybrid curve uses total budgets 26, 51, 96 and 206 (`B = 20, 45, 90, 200`).
 
 ## 3. Metrics and statistics
 

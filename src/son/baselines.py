@@ -217,6 +217,63 @@ def simulated_annealing(
     return BudgetResult(best_kpi=best_kpi, n_evaluations=n, curve=curve)
 
 
+def simulated_annealing_from(
+    gain_bank: Mapping[float, np.ndarray],
+    failed_mask: np.ndarray,
+    init_tilts: np.ndarray,
+    init_powers: np.ndarray,
+    budget: int = 200,
+    seed: int = 42,
+    checkpoints: Sequence[int] | None = None,
+) -> BudgetResult:
+    """Simulated annealing that starts from a given configuration (Phase N7).
+
+    ``budget`` counts network evaluations *including* the measurement of the
+    starting configuration (evaluation #1). The caller adds the initial outage
+    measurement and the PPO episode (5 evaluations) separately.
+    """
+    if budget < 1:
+        raise ValueError("budget must be >= 1")
+    checkpoints = set(int(c) for c in (checkpoints or []))
+    rng = np.random.default_rng(seed)
+    healthy = np.where(~failed_mask)[0]
+    if len(healthy) == 0:
+        raise ValueError("simulated_annealing_from requires at least one healthy cell")
+
+    cur_tilts = np.asarray(init_tilts, dtype=np.float32).copy()
+    cur_powers = np.asarray(init_powers, dtype=np.float32).copy()
+    cur_powers[failed_mask] = FAILED_POWER_DBM
+    cur_kpi = _eval_config(gain_bank, cur_tilts, cur_powers)
+    n = 1
+    best_kpi = cur_kpi
+    best_score = _score(cur_kpi)
+    curve: dict[int, dict[str, float]] = {1: _snapshot(best_kpi)} if 1 in checkpoints else {}
+
+    t0, t_end = 1.0, 0.01
+    for step in range(2, int(budget) + 1):
+        temp = t0 * (t_end / t0) ** ((step - 1) / max(int(budget) - 1, 1))
+        j = int(healthy[rng.integers(0, len(healthy))])
+        cand_tilts = cur_tilts.copy()
+        cand_powers = cur_powers.copy()
+        if rng.random() < 0.5:
+            cand_tilts[j] = float(TILT_LEVELS[rng.integers(0, len(TILT_LEVELS))])
+        else:
+            cand_powers[j] = float(POWER_LEVELS[rng.integers(0, len(POWER_LEVELS))])
+        cand_powers[failed_mask] = FAILED_POWER_DBM
+        kpi = _eval_config(gain_bank, cand_tilts, cand_powers)
+        n = step
+        delta = float(kpi["qos_outage_pct"]) - float(cur_kpi["qos_outage_pct"])
+        if delta <= 0.0 or rng.random() < float(np.exp(-delta / max(temp, 1e-9))):
+            cur_tilts, cur_powers, cur_kpi = cand_tilts, cand_powers, kpi
+        score = _score(kpi)
+        if score < best_score:
+            best_score, best_kpi = score, kpi
+        if n in checkpoints:
+            curve[n] = _snapshot(best_kpi)
+
+    return BudgetResult(best_kpi=best_kpi, n_evaluations=n, curve=curve)
+
+
 def eval_no_action(gain_bank: Mapping[float, np.ndarray], failed_mask: np.ndarray) -> dict:
     tilts = np.full(NUM_CELLS, DEFAULT_TILT_DEG, dtype=np.float32)
     powers = np.full(NUM_CELLS, DEFAULT_POWER_DBM, dtype=np.float32)
