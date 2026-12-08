@@ -61,3 +61,29 @@ SAC v3 was trained on the same five training layouts (`42, 101–104`) for 150,0
 | site     | ppo_v1        | 20.36            | 8.40             | -38.22         | 12.41           | 235.58              |
 | site     | ppo_v2        | 21.08 ± 0.48     | 8.16 ± 0.26      | -38.23 ± 0.12  | 12.65 ± 0.54    | 246.13 ± 8.79       |
 | site     | sac_v3        | 22.51 ± 0.63     | 7.27 ± 0.42      | -38.43 ± 0.14  | 11.50 ± 0.84    | 243.67 ± 10.51      |
+
+## 5. Equal-Evaluation Budget Curve — Validation Layouts (`results/tables/budget_curve_val.md`)
+
+Every method is compared at the **same number of network evaluations**, on the three validation layouts `401–403` (12 outage scenarios each). A row is *best-so-far*: after `b` evaluations the method keeps the best configuration it has measured so far, so a search that converged early carries its final value forward. These numbers are **not comparable** to the held-out test tables above — different layouts — but `random_search(2000)` lands at 15.79% / 19.03%, close to its test value of 14.57% / 18.59%, so the split is representative.
+
+| Outage | Evaluations | Random search | Coordinate descent | Simulated annealing | Random search, 20k |
+|:--|--:|--:|--:|--:|--:|
+| cell | 5 | **28.69** | 37.59 | 34.82 | – |
+| cell | 50 | 20.52 | 26.18 | 22.82 | – |
+| cell | 500 | 16.48 | 15.54 | **10.81** | – |
+| cell | 2000 | 15.79 | 15.54 | **8.98** | – |
+| cell | 20000 | 13.84 | 15.54 | **7.79** | 13.67 |
+| site | 5 | **28.10** | 33.72 | 28.99 | – |
+| site | 50 | 21.46 | 25.93 | 21.20 | – |
+| site | 500 | 19.54 | 19.54 | **15.33** | – |
+| site | 2000 | 19.03 | 19.54 | **14.69** | – |
+| site | 20000 | 17.11 | 19.54 | **13.92** | 16.86 |
+
+Four things follow from this curve, and all of them change how the RL result must be framed:
+
+1. **At 5 evaluations, random search is the strongest of the three searches** (28.69% cell / 28.10% site). That is the budget a PPO episode actually uses, so "PPO loses to random search" was never a like-for-like comparison.
+2. **From ~500 evaluations upward, simulated annealing dominates**: 8.98% / 14.69% at 2,000 evaluations, i.e. 6.8 / 4.3 points better than random search at the same budget. The reviewer's `random_search(2000)` is therefore not the strongest classical baseline; it is only a strong baseline at small budgets.
+3. **Coordinate descent is excellent for single-sector outages** (15.84% at 100 evaluations, converging within ~100–500 evaluations) but **gets stuck on full-site outages** (19.54% floor, no better than random at 500). One-cell moves cannot repair three failed sectors together.
+4. **"Best of 20k" is not an upper bound**: a second 20k random draw gives essentially the same result (13.67% / 16.86% vs 13.84% / 17.11%), and simulated annealing at 2,000 evaluations beats it by 5.9 / 2.9 points. The Phase M plan called it a "near-oracle upper bound"; that label is wrong and is not used anywhere in this repo.
+
+Consequence for Phase N: the target to beat on validation layouts is **simulated annealing at 2,000 evaluations (8.98% cell / 14.69% site)**, not `random_search(2000)`, and a hybrid RL + local-search method has to be measured against it at equal budget.

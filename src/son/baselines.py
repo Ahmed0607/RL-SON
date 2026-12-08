@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Mapping, Sequence
 
@@ -26,6 +27,194 @@ from son.config import (
 )
 from son.gain_bank import load_gain_bank
 from son.kpi import compute_kpis, mix_gain_bank
+
+# Six power levels used by the budgeted coordinate-descent / annealing baselines.
+POWER_LEVELS = (34.0, 37.0, 40.0, 43.0, 46.0, 48.0)
+SNAPSHOT_METRICS = ("qos_outage_pct", "mean_sinr_db", "p05_sinr_db", "p50_sinr_db", "throughput_mbps")
+
+
+@dataclass
+class BudgetResult:
+    """Best configuration found and the exact number of network evaluations used."""
+
+    best_kpi: dict
+    n_evaluations: int
+    curve: dict[int, dict[str, float]]
+
+
+def _eval_config(gain_bank: Mapping[float, np.ndarray], tilts: np.ndarray, powers: np.ndarray) -> dict:
+    return compute_kpis(mix_gain_bank(gain_bank, tilts), tilts, powers)
+
+
+def _score(kpi: dict) -> tuple[float, float]:
+    return (float(kpi["qos_outage_pct"]), -float(kpi["mean_sinr_db"]))
+
+
+def _snapshot(kpi: dict) -> dict[str, float]:
+    return {name: float(kpi[name]) for name in SNAPSHOT_METRICS}
+
+
+def random_search(
+    gain_bank: Mapping[float, np.ndarray],
+    failed_mask: np.ndarray,
+    budget: int = 2000,
+    seed: int = 42,
+    checkpoints: Sequence[int] | None = None,
+) -> BudgetResult:
+    """Uniform random search with an explicit evaluation budget (Phase M)."""
+    if budget < 1:
+        raise ValueError("budget must be >= 1")
+    rng = np.random.default_rng(seed)
+    tilt_arr = np.asarray(TILT_LEVELS, dtype=np.float32)
+    checkpoints = set(int(c) for c in (checkpoints or []))
+    best_kpi = None
+    best_score = (float("inf"), float("inf"))
+    curve: dict[int, dict[str, float]] = {}
+
+    for n in range(1, int(budget) + 1):
+        tilts = tilt_arr[rng.integers(0, len(tilt_arr), size=NUM_CELLS)]
+        powers = rng.uniform(POWER_MIN_DBM, POWER_MAX_DBM, size=NUM_CELLS).astype(np.float32)
+        powers[failed_mask] = FAILED_POWER_DBM
+        kpi = _eval_config(gain_bank, tilts, powers)
+        score = _score(kpi)
+        if score < best_score:
+            best_score = score
+            best_kpi = kpi
+        if n in checkpoints:
+            curve[n] = _snapshot(best_kpi)
+
+    assert best_kpi is not None
+    return BudgetResult(best_kpi=best_kpi, n_evaluations=int(budget), curve=curve)
+
+
+def best_of_many(
+    gain_bank: Mapping[float, np.ndarray],
+    failed_mask: np.ndarray,
+    budget: int = 20_000,
+    seed: int = 42,
+    checkpoints: Sequence[int] | None = None,
+) -> BudgetResult:
+    """High-budget random-search reference (Phase M).
+
+    Kept as a "best of many" reference, not a true upper bound: the validation
+    curve shows simulated annealing at 2k evaluations beats it.
+    """
+    return random_search(gain_bank, failed_mask, budget=budget, seed=seed, checkpoints=checkpoints)
+
+
+def coordinate_descent(
+    gain_bank: Mapping[float, np.ndarray],
+    failed_mask: np.ndarray,
+    budget: int = 200,
+    checkpoints: Sequence[int] | None = None,
+) -> BudgetResult:
+    """Coordinate descent over tilts first, then the 6 discrete power levels (Phase M)."""
+    if budget < 1:
+        raise ValueError("budget must be >= 1")
+    checkpoints = set(int(c) for c in (checkpoints or []))
+
+    cur_tilts = np.full(NUM_CELLS, DEFAULT_TILT_DEG, dtype=np.float32)
+    cur_powers = np.full(NUM_CELLS, DEFAULT_POWER_DBM, dtype=np.float32)
+    cur_powers[failed_mask] = FAILED_POWER_DBM
+    cur_kpi = _eval_config(gain_bank, cur_tilts, cur_powers)
+    n = 1
+    best_kpi = cur_kpi
+    best_score = _score(cur_kpi)
+    curve: dict[int, dict[str, float]] = {1: _snapshot(best_kpi)} if 1 in checkpoints else {}
+
+    improved = True
+    while n < budget and improved:
+        improved = False
+        # Tilt pass
+        for j in range(NUM_CELLS):
+            if failed_mask[j]:
+                continue
+            for t_val in TILT_LEVELS:
+                if n >= budget:
+                    break
+                cand_tilts = cur_tilts.copy()
+                cand_tilts[j] = float(t_val)
+                kpi = _eval_config(gain_bank, cand_tilts, cur_powers)
+                n += 1
+                score = _score(kpi)
+                if score < _score(cur_kpi):
+                    cur_tilts, cur_kpi = cand_tilts, kpi
+                    improved = True
+                if score < best_score:
+                    best_score, best_kpi = score, kpi
+                if n in checkpoints:
+                    curve[n] = _snapshot(best_kpi)
+        # Power pass
+        for j in range(NUM_CELLS):
+            if failed_mask[j]:
+                continue
+            for p_val in POWER_LEVELS:
+                if n >= budget:
+                    break
+                cand_powers = cur_powers.copy()
+                cand_powers[j] = float(p_val)
+                kpi = _eval_config(gain_bank, cur_tilts, cand_powers)
+                n += 1
+                score = _score(kpi)
+                if score < _score(cur_kpi):
+                    cur_powers, cur_kpi = cand_powers, kpi
+                    improved = True
+                if score < best_score:
+                    best_score, best_kpi = score, kpi
+                if n in checkpoints:
+                    curve[n] = _snapshot(best_kpi)
+
+    return BudgetResult(best_kpi=best_kpi, n_evaluations=n, curve=curve)
+
+
+def simulated_annealing(
+    gain_bank: Mapping[float, np.ndarray],
+    failed_mask: np.ndarray,
+    budget: int = 200,
+    seed: int = 42,
+    checkpoints: Sequence[int] | None = None,
+) -> BudgetResult:
+    """Simulated annealing over one-cell tilt/power moves (Phase M)."""
+    if budget < 1:
+        raise ValueError("budget must be >= 1")
+    checkpoints = set(int(c) for c in (checkpoints or []))
+    rng = np.random.default_rng(seed)
+    healthy = np.where(~failed_mask)[0]
+    if len(healthy) == 0:
+        raise ValueError("simulated_annealing requires at least one healthy cell")
+
+    cur_tilts = np.full(NUM_CELLS, DEFAULT_TILT_DEG, dtype=np.float32)
+    cur_powers = np.full(NUM_CELLS, DEFAULT_POWER_DBM, dtype=np.float32)
+    cur_powers[failed_mask] = FAILED_POWER_DBM
+    cur_kpi = _eval_config(gain_bank, cur_tilts, cur_powers)
+    n = 1
+    best_kpi = cur_kpi
+    best_score = _score(cur_kpi)
+    curve: dict[int, dict[str, float]] = {1: _snapshot(best_kpi)} if 1 in checkpoints else {}
+
+    t0, t_end = 1.0, 0.01
+    for step in range(2, int(budget) + 1):
+        temp = t0 * (t_end / t0) ** ((step - 1) / max(int(budget) - 1, 1))
+        j = int(healthy[rng.integers(0, len(healthy))])
+        cand_tilts = cur_tilts.copy()
+        cand_powers = cur_powers.copy()
+        if rng.random() < 0.5:
+            cand_tilts[j] = float(TILT_LEVELS[rng.integers(0, len(TILT_LEVELS))])
+        else:
+            cand_powers[j] = float(POWER_LEVELS[rng.integers(0, len(POWER_LEVELS))])
+        cand_powers[failed_mask] = FAILED_POWER_DBM
+        kpi = _eval_config(gain_bank, cand_tilts, cand_powers)
+        n = step
+        delta = float(kpi["qos_outage_pct"]) - float(cur_kpi["qos_outage_pct"])
+        if delta <= 0.0 or rng.random() < float(np.exp(-delta / max(temp, 1e-9))):
+            cur_tilts, cur_powers, cur_kpi = cand_tilts, cand_powers, kpi
+        score = _score(kpi)
+        if score < best_score:
+            best_score, best_kpi = score, kpi
+        if n in checkpoints:
+            curve[n] = _snapshot(best_kpi)
+
+    return BudgetResult(best_kpi=best_kpi, n_evaluations=n, curve=curve)
 
 
 def eval_no_action(gain_bank: Mapping[float, np.ndarray], failed_mask: np.ndarray) -> dict:

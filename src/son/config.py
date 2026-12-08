@@ -65,3 +65,25 @@ OUTDOOR_RSRP_THRESHOLD_DBM = -112.0
 SEEDS = (42, 101, 202, 303, 404)
 GAIN_BANK_TRAIN_SEEDS = (42, 101, 102, 103, 104)
 GAIN_BANK_TEST_SEEDS = (201, 202, 203)
+
+# Phase K protocol: train / validation / test layout separation
+# (see docs/protocol.md). Layouts 201-203 are frozen test layouts and may only
+# be touched by the final evaluation script in Phase R.
+VAL_SEEDS = (401, 402, 403)
+TRAIN_SEEDS_V3 = tuple(GAIN_BANK_TRAIN_SEEDS) + tuple(range(301, 317))  # 21 layouts
+
+
+def assert_no_test_seeds(seeds) -> None:
+    """Raise ValueError if any held-out test layout seed appears in ``seeds``.
+
+    Only pass *layout* seeds here. Agent/model seeds may legitimately include
+    the number 202; the guard is about data leakage from layouts 201-203.
+    """
+    forbidden = set(GAIN_BANK_TEST_SEEDS)
+    bad = sorted(set(int(s) for s in seeds) & forbidden)
+    if bad:
+        raise ValueError(
+            "Held-out test layout seed(s) "
+            f"{bad} must not be used for training, tuning, model selection or plotting. "
+            "Use training layouts (42, 101-104, 301-316) or validation layouts (401-403)."
+        )
