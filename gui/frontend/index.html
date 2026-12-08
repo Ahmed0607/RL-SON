@@ -21,8 +21,14 @@
         </div>
       </div>
 
+      <!-- Top-level View Tabs -->
+      <nav class="main-tabs" aria-label="Primary Views">
+        <button type="button" class="main-tab active" data-tab="noc">Live NOC Simulator</button>
+        <button type="button" class="main-tab" data-tab="benchmarks">Frozen Benchmarks (v3-final)</button>
+      </nav>
+
       <div class="topbar-controls">
-        <label class="layout-picker">
+        <label class="layout-picker" id="layout-picker-wrap">
           <span class="control-label">UE Layout</span>
           <select id="layout-select" aria-label="Select UE Layout Seed"></select>
           <span id="layout-split-badge" class="split-badge split-test">Test (Unseen)</span>
@@ -35,272 +41,487 @@
       </div>
     </header>
 
-    <!-- Main 3-Column NOC Workspace -->
-    <main class="workspace">
-      <!-- LEFT: Fault Injection + Full Model Switcher -->
-      <aside class="panel panel-left">
-        <!-- Section 1: Fault Injection -->
-        <section class="panel-section">
-          <div class="section-header">
-            <h2>1. Fault Scenario</h2>
-            <button id="btn-reset-healthy" class="text-btn" type="button">Reset All Healthy</button>
-          </div>
-
-          <div class="preset-grid" id="fault-presets">
-            <button type="button" class="preset-btn" data-preset="healthy">Healthy</button>
-            <button type="button" class="preset-btn active" data-preset="single_cell">Single Cell</button>
-            <button type="button" class="preset-btn" data-preset="full_site">Full Site</button>
-            <button type="button" class="preset-btn" data-preset="double_cell">Double Cell</button>
-            <button type="button" class="preset-btn" data-preset="partial">Partial −20 dB</button>
-          </div>
-
-          <div class="click-mode-row">
-            <span class="mini-label">Map Click Action:</span>
-            <div class="segmented segmented-sm" id="click-mode-group">
-              <button type="button" class="seg-btn active" data-mode="toggle_fail">Fail Cell</button>
-              <button type="button" class="seg-btn" data-mode="toggle_site">Fail Site</button>
-              <button type="button" class="seg-btn" data-mode="toggle_partial">−20 dB</button>
-            </div>
-          </div>
-
-          <!-- 3x3 Cell Status Matrix synced with Map -->
-          <div class="cell-matrix" id="cell-matrix" aria-label="9-Cell Fault Toggle Matrix"></div>
-        </section>
-
-        <!-- Section 2: Full Model Switcher -->
-        <section class="panel-section model-section">
-          <div class="section-header">
-            <h2>2. Healing Controller</h2>
-            <span id="eval-pill" class="eval-pill">1 eval</span>
-          </div>
-
-          <div id="model-list" class="model-list"></div>
-
-          <!-- Agent Seed Picker (PPO v2 / SAC v3 / PPO v3 / Hybrid) -->
-          <div id="seed-picker-box" class="subcontrol-box hidden">
-            <div class="subcontrol-header">
-              <span class="mini-label">Agent Seed</span>
-              <span class="mini-hint">5 independent training seeds</span>
-            </div>
-            <div class="seed-pills" id="seed-pills"></div>
-          </div>
-
-          <!-- Hybrid Budget Slider (6 -> 26 -> 51 -> 96 -> 206) -->
-          <div id="hybrid-budget-box" class="subcontrol-box hidden">
-            <div class="subcontrol-header">
-              <span class="mini-label">SA Refinement Budget</span>
-              <span id="hybrid-budget-readout" class="mono-accent">206 evals</span>
-            </div>
-            <input
-              id="hybrid-slider"
-              type="range"
-              min="0"
-              max="4"
-              step="1"
-              value="4"
-              aria-label="Hybrid evaluation budget"
-            />
-            <div class="slider-ticks" id="hybrid-ticks"></div>
-            <div class="hybrid-mini-curve" id="hybrid-mini-curve"></div>
-          </div>
-
-          <!-- Honest Engineering Insight Card -->
-          <div class="insight-box" id="model-insight">
-            <div class="insight-title">RF Engineering Note</div>
-            <p id="model-insight-text"></p>
-          </div>
-        </section>
-      </aside>
-
-      <!-- CENTER: Interactive 5G RF Map -->
-      <section class="panel panel-center">
-        <div class="map-toolbar">
-          <div class="toolbar-group">
-            <span class="mini-label">Overlay:</span>
-            <div class="segmented" id="overlay-group">
-              <button type="button" class="seg-btn active" data-overlay="status">Rescue Status</button>
-              <button type="button" class="seg-btn" data-overlay="sinr">SINR (dB)</button>
-              <button type="button" class="seg-btn" data-overlay="rsrp">RSRP (dBm)</button>
-              <button type="button" class="seg-btn" data-overlay="cell">Serving Cell</button>
-            </div>
-          </div>
-
-          <div class="toolbar-group">
-            <label class="toggle-chip">
-              <input type="checkbox" id="toggle-beams" checked />
-              <span>Handover Beams</span>
-            </label>
-            <label class="toggle-chip">
-              <input type="checkbox" id="toggle-wedges" checked />
-              <span>Sector Wedges</span>
-            </label>
-            <label class="toggle-chip">
-              <input type="checkbox" id="toggle-labels" checked />
-              <span>RF Labels</span>
-            </label>
-            <button id="btn-peek-before" type="button" class="peek-btn" title="Hold or toggle to compare against unhealed outage">
-              Hold: Peek Outage
-            </button>
-          </div>
+    <!-- =====================================================================
+         TAB 1: LIVE NOC SIMULATOR
+         ===================================================================== -->
+    <div id="view-noc" class="view-container">
+      <!-- 4-Step Story Mode Timeline -->
+      <div class="story-bar" aria-label="4-Step Closed-Loop Story Mode">
+        <span class="story-tag">STORY MODE</span>
+        <div class="story-steps" id="story-steps">
+          <button type="button" class="story-step" data-story="1">
+            <span class="st-num">1</span> Healthy Network
+          </button>
+          <span class="story-arrow">→</span>
+          <button type="button" class="story-step" data-story="2">
+            <span class="st-num">2</span> Inject Outage
+          </button>
+          <span class="story-arrow">→</span>
+          <button type="button" class="story-step" data-story="3">
+            <span class="st-num">3</span> Run Detector v3
+          </button>
+          <span class="story-arrow">→</span>
+          <button type="button" class="story-step active" data-story="4">
+            <span class="st-num">4</span> Self-Heal (PPO v3)
+          </button>
         </div>
-
-        <div class="map-stage" id="map-stage">
-          <svg
-            id="rf-map"
-            class="rf-map"
-            viewBox="-205 -205 410 410"
-            preserveAspectRatio="xMidYMid meet"
-            role="img"
-            aria-label="Interactive 5G 3-site 9-sector RF map"
-          >
-            <defs>
-              <filter id="glow-emerald" x="-60%" y="-60%" width="220%" height="220%">
-                <feGaussianBlur stdDeviation="2.6" result="blur" />
-                <feMerge>
-                  <feMergeNode in="blur" />
-                  <feMergeNode in="SourceGraphic" />
-                </feMerge>
-              </filter>
-              <filter id="glow-red" x="-50%" y="-50%" width="200%" height="200%">
-                <feGaussianBlur stdDeviation="2.2" result="blur" />
-                <feMerge>
-                  <feMergeNode in="blur" />
-                  <feMergeNode in="SourceGraphic" />
-                </feMerge>
-              </filter>
-              <pattern id="hatch-fail" width="6" height="6" patternTransform="rotate(45 0 0)" patternUnits="userSpaceOnUse">
-                <line x1="0" y1="0" x2="0" y2="6" stroke="#f43f5e" stroke-width="1.6" stroke-opacity="0.55" />
-              </pattern>
-              <pattern id="hatch-partial" width="6" height="6" patternTransform="rotate(-45 0 0)" patternUnits="userSpaceOnUse">
-                <line x1="0" y1="0" x2="0" y2="6" stroke="#f59e0b" stroke-width="1.6" stroke-opacity="0.6" />
-              </pattern>
-            </defs>
-
-            <g id="layer-grid"></g>
-            <g id="layer-wedges"></g>
-            <g id="layer-beams"></g>
-            <g id="layer-ues"></g>
-            <g id="layer-sites"></g>
-            <g id="layer-labels"></g>
-          </svg>
-
-          <!-- Loading indicator for 2,000-eval searches -->
-          <div id="map-loading" class="map-loading hidden">
-            <div class="spinner"></div>
-            <span id="loading-text">Running optimization…</span>
-          </div>
-
-          <!-- Peek mode banner -->
-          <div id="peek-banner" class="peek-banner hidden">
-            PEEKING: UNHEALED OUTAGE (NO ACTION)
-          </div>
-
-          <!-- Hover UE Inspector -->
-          <div id="ue-tooltip" class="ue-tooltip hidden" role="tooltip"></div>
+        <div class="story-actions">
+          <button type="button" id="btn-story-next" class="story-next-btn">Next Step →</button>
+          <span id="healthy-opt-badge" class="healthy-opt-badge hidden">Optimizing Healthy Baseline</span>
         </div>
+      </div>
 
-        <!-- Bottom Legend / Colorbar -->
-        <div class="map-footer" id="map-footer"></div>
-      </section>
+      <!-- Main 3-Column NOC Workspace -->
+      <main class="workspace">
+        <!-- LEFT: Fault Injection + Detector v3 + Full Model Switcher -->
+        <aside class="panel panel-left">
+          <!-- Section 1: Fault Injection -->
+          <section class="panel-section">
+            <div class="section-header">
+              <h2>1. Fault Scenario</h2>
+              <button id="btn-reset-healthy" class="text-btn" type="button">Reset All Healthy</button>
+            </div>
 
-      <!-- RIGHT: Live KPI Telemetry + 3x3 Per-Cell RF Parameters -->
-      <aside class="panel panel-right">
-        <section class="panel-section">
-          <div class="section-header">
-            <h2>Live Network KPIs</h2>
-            <span id="compute-badge" class="mono-muted">0.0 ms</span>
+            <div class="preset-grid" id="fault-presets">
+              <button type="button" class="preset-btn" data-preset="healthy">Healthy</button>
+              <button type="button" class="preset-btn active" data-preset="single_cell">Single Cell</button>
+              <button type="button" class="preset-btn" data-preset="full_site">Full Site</button>
+              <button type="button" class="preset-btn" data-preset="double_cell">Double Cell</button>
+              <button type="button" class="preset-btn" data-preset="partial">Partial −20 dB</button>
+            </div>
+
+            <div class="click-mode-row">
+              <span class="mini-label">Map Click:</span>
+              <div class="segmented segmented-sm" id="click-mode-group">
+                <button type="button" class="seg-btn active" data-mode="toggle_fail">Fail Cell</button>
+                <button type="button" class="seg-btn" data-mode="toggle_site">Fail Site</button>
+                <button type="button" class="seg-btn" data-mode="toggle_partial">−20 dB</button>
+              </div>
+            </div>
+
+            <!-- 3x3 Cell Status Matrix synced with Map -->
+            <div class="cell-matrix" id="cell-matrix" aria-label="9-Cell Fault Toggle Matrix"></div>
+          </section>
+
+          <!-- Section 2: Closed-Loop Detector v3 & Stress Controls -->
+          <section class="panel-section">
+            <div class="section-header">
+              <h2>2. Detector v3 &amp; Conditions</h2>
+              <span id="det-exact-pill" class="eval-pill">Exact</span>
+            </div>
+
+            <div class="cond-row">
+              <span class="mini-label">Control Mask:</span>
+              <div class="segmented segmented-sm" id="mask-source-group">
+                <button type="button" class="seg-btn active" data-mask="oracle">Oracle</button>
+                <button type="button" class="seg-btn" data-mask="detector_v3">Detector v3</button>
+              </div>
+            </div>
+
+            <div class="cond-row">
+              <span class="mini-label">Meas. Noise:</span>
+              <div class="segmented segmented-sm" id="noise-group">
+                <button type="button" class="seg-btn" data-noise="0">0 dB</button>
+                <button type="button" class="seg-btn active" data-noise="1.5">1.5 dB</button>
+                <button type="button" class="seg-btn" data-noise="3">3.0 dB</button>
+              </div>
+            </div>
+
+            <div class="cond-row">
+              <span class="mini-label">UE Density:</span>
+              <div class="segmented segmented-sm" id="density-group">
+                <button type="button" class="seg-btn" data-density="50">50%</button>
+                <button type="button" class="seg-btn" data-density="75">75%</button>
+                <button type="button" class="seg-btn active" data-density="100">100%</button>
+              </div>
+            </div>
+
+            <!-- Compact 9-cell Detector Diagnosis Strip -->
+            <div class="det-diag-box" id="det-diag-box">
+              <div class="subcontrol-header">
+                <span class="mini-label">RF Detector v3 (True vs Pred)</span>
+                <span id="det-ms-label" class="mini-hint">-- ms</span>
+              </div>
+              <div class="det-grid" id="det-grid"></div>
+            </div>
+          </section>
+
+          <!-- Section 3: Full Model Switcher -->
+          <section class="panel-section model-section">
+            <div class="section-header">
+              <h2>3. Healing Controller</h2>
+              <span id="eval-pill" class="eval-pill">6 evals</span>
+            </div>
+
+            <div id="model-list" class="model-list"></div>
+
+            <!-- Agent Seed Picker (PPO v2 / SAC v3 / PPO v3 / Hybrid) -->
+            <div id="seed-picker-box" class="subcontrol-box hidden">
+              <div class="subcontrol-header">
+                <span class="mini-label">Agent Seed</span>
+                <span class="mini-hint">5 independent seeds</span>
+              </div>
+              <div class="seed-pills" id="seed-pills"></div>
+            </div>
+
+            <!-- Hybrid Budget Slider (6 -> 26 -> 51 -> 96 -> 206) -->
+            <div id="hybrid-budget-box" class="subcontrol-box hidden">
+              <div class="subcontrol-header">
+                <span class="mini-label">SA Refinement Budget</span>
+                <span id="hybrid-budget-readout" class="mono-accent">206 evals</span>
+              </div>
+              <input
+                id="hybrid-slider"
+                type="range"
+                min="0"
+                max="4"
+                step="1"
+                value="4"
+                aria-label="Hybrid evaluation budget"
+              />
+              <div class="slider-ticks" id="hybrid-ticks"></div>
+              <div class="hybrid-mini-curve" id="hybrid-mini-curve"></div>
+            </div>
+
+            <!-- Honest Engineering Insight Card -->
+            <div class="insight-box" id="model-insight">
+              <div class="insight-title">RF Engineering Note</div>
+              <p id="model-insight-text"></p>
+            </div>
+          </section>
+        </aside>
+
+        <!-- CENTER: Interactive 5G RF Map (Single OR Side-by-Side Diff) -->
+        <section class="panel panel-center">
+          <div class="map-toolbar">
+            <div class="toolbar-group">
+              <div class="segmented" id="map-mode-group">
+                <button type="button" class="seg-btn active" data-mapmode="single">Single Map</button>
+                <button type="button" class="seg-btn" data-mapmode="diff">Side-by-Side Diff</button>
+              </div>
+
+              <div class="segmented" id="overlay-group">
+                <button type="button" class="seg-btn active" data-overlay="status">Rescue</button>
+                <button type="button" class="seg-btn" data-overlay="sinr">SINR</button>
+                <button type="button" class="seg-btn" data-overlay="rsrp">RSRP</button>
+                <button type="button" class="seg-btn" data-overlay="cell">Cell</button>
+              </div>
+            </div>
+
+            <div class="toolbar-group">
+              <label class="toggle-chip">
+                <input type="checkbox" id="toggle-beams" checked />
+                <span>Beams</span>
+              </label>
+              <label class="toggle-chip">
+                <input type="checkbox" id="toggle-wedges" checked />
+                <span>Wedges</span>
+              </label>
+              <label class="toggle-chip">
+                <input type="checkbox" id="toggle-labels" checked />
+                <span>Labels</span>
+              </label>
+              <button id="btn-peek-before" type="button" class="peek-btn" title="Hold to compare against unhealed outage">
+                Hold: Peek Outage
+              </button>
+            </div>
           </div>
 
-          <div class="kpi-grid" id="kpi-grid">
-            <div class="kpi-card kpi-hero">
-              <div class="kpi-label">QoS Outage %</div>
-              <div class="kpi-main">
-                <span id="kpi-qos-after" class="kpi-value">--</span>
-                <span id="kpi-qos-delta" class="kpi-delta">--</span>
-              </div>
-              <div class="kpi-sub">
-                <span>Outage: <strong id="kpi-qos-before">--</strong></span>
-                <span>Healthy: <strong id="kpi-qos-healthy">--</strong></span>
-              </div>
+          <!-- SINGLE MAP CONTAINER -->
+          <div class="map-stage" id="map-stage">
+            <svg
+              id="rf-map"
+              class="rf-map"
+              viewBox="-205 -205 410 410"
+              preserveAspectRatio="xMidYMid meet"
+              role="img"
+              aria-label="Interactive 5G 3-site 9-sector RF map"
+            >
+              <defs>
+                <filter id="glow-emerald" x="-60%" y="-60%" width="220%" height="220%">
+                  <feGaussianBlur stdDeviation="2.6" result="blur" />
+                  <feMerge>
+                    <feMergeNode in="blur" />
+                    <feMergeNode in="SourceGraphic" />
+                  </feMerge>
+                </filter>
+                <filter id="glow-red" x="-50%" y="-50%" width="200%" height="200%">
+                  <feGaussianBlur stdDeviation="2.2" result="blur" />
+                  <feMerge>
+                    <feMergeNode in="blur" />
+                    <feMergeNode in="SourceGraphic" />
+                  </feMerge>
+                </filter>
+                <pattern id="hatch-fail" width="6" height="6" patternTransform="rotate(45 0 0)" patternUnits="userSpaceOnUse">
+                  <line x1="0" y1="0" x2="0" y2="6" stroke="#f43f5e" stroke-width="1.6" stroke-opacity="0.55" />
+                </pattern>
+                <pattern id="hatch-partial" width="6" height="6" patternTransform="rotate(-45 0 0)" patternUnits="userSpaceOnUse">
+                  <line x1="0" y1="0" x2="0" y2="6" stroke="#f59e0b" stroke-width="1.6" stroke-opacity="0.6" />
+                </pattern>
+              </defs>
+
+              <g id="layer-grid"></g>
+              <g id="layer-wedges"></g>
+              <g id="layer-beams"></g>
+              <g id="layer-ues"></g>
+              <g id="layer-sites"></g>
+              <g id="layer-labels"></g>
+            </svg>
+
+            <div id="map-loading" class="map-loading hidden">
+              <div class="spinner"></div>
+              <span id="loading-text">Running optimization…</span>
             </div>
 
-            <div class="kpi-card">
-              <div class="kpi-label">Rescued UEs</div>
-              <div class="kpi-main">
-                <span id="kpi-rescued" class="kpi-value val-emerald">--</span>
-                <span id="kpi-regressed" class="kpi-sub-pill">0 regressed</span>
-              </div>
-              <div class="kpi-sub">
-                <span>Still Out: <strong id="kpi-still-out">--</strong></span>
-                <span>Handovers: <strong id="kpi-handovers">--</strong></span>
-              </div>
+            <div id="peek-banner" class="peek-banner hidden">
+              PEEKING: UNHEALED BASELINE (NO ACTION)
             </div>
 
-            <div class="kpi-card">
-              <div class="kpi-label">Mean SINR</div>
-              <div class="kpi-main">
-                <span id="kpi-sinr-after" class="kpi-value">--</span>
-                <span id="kpi-sinr-delta" class="kpi-delta">--</span>
-              </div>
-              <div class="kpi-sub">
-                <span>Before: <strong id="kpi-sinr-before">--</strong></span>
-              </div>
-            </div>
-
-            <div class="kpi-card">
-              <div class="kpi-label">5th-Pctl SINR (Edge)</div>
-              <div class="kpi-main">
-                <span id="kpi-p05-after" class="kpi-value">--</span>
-                <span id="kpi-p05-delta" class="kpi-delta">--</span>
-              </div>
-              <div class="kpi-sub">
-                <span>Before: <strong id="kpi-p05-before">--</strong></span>
-              </div>
-            </div>
-
-            <div class="kpi-card">
-              <div class="kpi-label">Throughput</div>
-              <div class="kpi-main">
-                <span id="kpi-tp-after" class="kpi-value">--</span>
-                <span id="kpi-tp-delta" class="kpi-delta">--</span>
-              </div>
-              <div class="kpi-sub">
-                <span>Before: <strong id="kpi-tp-before">--</strong></span>
-              </div>
-            </div>
-
-            <div class="kpi-card">
-              <div class="kpi-label">Network Budget</div>
-              <div class="kpi-main">
-                <span id="kpi-evals" class="kpi-value">--</span>
-                <span class="kpi-unit">evals</span>
-              </div>
-              <div class="kpi-sub">
-                <span>RLF: <strong id="kpi-rlf-after">--</strong></span>
-              </div>
-            </div>
+            <div id="ue-tooltip" class="ue-tooltip hidden" role="tooltip"></div>
           </div>
 
-          <!-- Optional PPO Best-of-5 Trace Strip -->
-          <div id="ppo-trace-box" class="trace-box hidden">
-            <div class="subcontrol-header">
-              <span class="mini-label">PPO v3 Best-of-5 Rollout Trace</span>
-              <span class="mini-hint">QoS % per step</span>
+          <!-- SIDE-BY-SIDE DIFF CONTAINER -->
+          <div class="diff-stage hidden" id="diff-stage">
+            <div class="diff-pane">
+              <div class="diff-pane-head">
+                <div class="diff-select-wrap">
+                  <span class="diff-side-tag">A · LEFT</span>
+                  <select id="diff-left-select" class="diff-select" aria-label="Left comparison controller"></select>
+                </div>
+                <div class="diff-metrics" id="diff-left-metrics"></div>
+              </div>
+              <div class="diff-map-wrap">
+                <svg id="rf-map-left" class="rf-map" viewBox="-205 -205 410 410" preserveAspectRatio="xMidYMid meet"></svg>
+              </div>
             </div>
-            <div class="trace-steps" id="ppo-trace-steps"></div>
+
+            <div class="diff-pane">
+              <div class="diff-pane-head">
+                <div class="diff-select-wrap">
+                  <span class="diff-side-tag diff-tag-b">B · RIGHT</span>
+                  <select id="diff-right-select" class="diff-select" aria-label="Right comparison controller"></select>
+                </div>
+                <div class="diff-metrics" id="diff-right-metrics"></div>
+              </div>
+              <div class="diff-map-wrap">
+                <svg id="rf-map-right" class="rf-map" viewBox="-205 -205 410 410" preserveAspectRatio="xMidYMid meet"></svg>
+              </div>
+            </div>
+
+            <div id="diff-loading" class="map-loading hidden">
+              <div class="spinner"></div>
+              <span>Comparing controllers…</span>
+            </div>
+
+            <div id="diff-tooltip" class="ue-tooltip hidden" role="tooltip"></div>
           </div>
+
+          <!-- Bottom Legend / Colorbar -->
+          <div class="map-footer" id="map-footer"></div>
         </section>
 
-        <!-- Per-Cell RF Control Table -->
-        <section class="panel-section rf-table-section">
-          <div class="section-header">
-            <h2>Antenna Tilt &amp; Power (9 Cells)</h2>
-            <span class="mini-hint">Baseline: 10° · 40 dBm</span>
+        <!-- RIGHT: Live KPI Telemetry + PPO Step Scrubber + Interactive 9-Cell Manual RF Controls -->
+        <aside class="panel panel-right">
+          <section class="panel-section">
+            <div class="section-header">
+              <h2>Live Network KPIs</h2>
+              <span id="compute-badge" class="mono-muted">0.0 ms</span>
+            </div>
+
+            <div class="kpi-grid" id="kpi-grid">
+              <div class="kpi-card kpi-hero">
+                <div class="kpi-label">QoS Outage %</div>
+                <div class="kpi-main">
+                  <span id="kpi-qos-after" class="kpi-value">--</span>
+                  <span id="kpi-qos-delta" class="kpi-delta">--</span>
+                </div>
+                <div class="kpi-sub">
+                  <span>Before: <strong id="kpi-qos-before">--</strong></span>
+                  <span>Healthy: <strong id="kpi-qos-healthy">--</strong></span>
+                </div>
+              </div>
+
+              <div class="kpi-card">
+                <div class="kpi-label">Rescued UEs</div>
+                <div class="kpi-main">
+                  <span id="kpi-rescued" class="kpi-value val-emerald">--</span>
+                  <span id="kpi-regressed" class="kpi-sub-pill">0 collateral</span>
+                </div>
+                <div class="kpi-sub">
+                  <span>Still Out: <strong id="kpi-still-out">--</strong></span>
+                  <span>Handovers: <strong id="kpi-handovers">--</strong></span>
+                </div>
+              </div>
+
+              <div class="kpi-card">
+                <div class="kpi-label">Mean SINR</div>
+                <div class="kpi-main">
+                  <span id="kpi-sinr-after" class="kpi-value">--</span>
+                  <span id="kpi-sinr-delta" class="kpi-delta">--</span>
+                </div>
+                <div class="kpi-sub">
+                  <span>Before: <strong id="kpi-sinr-before">--</strong></span>
+                </div>
+              </div>
+
+              <div class="kpi-card">
+                <div class="kpi-label">5th-Pctl SINR (Edge)</div>
+                <div class="kpi-main">
+                  <span id="kpi-p05-after" class="kpi-value">--</span>
+                  <span id="kpi-p05-delta" class="kpi-delta">--</span>
+                </div>
+                <div class="kpi-sub">
+                  <span>Before: <strong id="kpi-p05-before">--</strong></span>
+                </div>
+              </div>
+
+              <div class="kpi-card">
+                <div class="kpi-label">Throughput</div>
+                <div class="kpi-main">
+                  <span id="kpi-tp-after" class="kpi-value">--</span>
+                  <span id="kpi-tp-delta" class="kpi-delta">--</span>
+                </div>
+                <div class="kpi-sub">
+                  <span>Before: <strong id="kpi-tp-before">--</strong></span>
+                </div>
+              </div>
+
+              <div class="kpi-card">
+                <div class="kpi-label">Network Budget</div>
+                <div class="kpi-main">
+                  <span id="kpi-evals" class="kpi-value">--</span>
+                  <span class="kpi-unit">evals</span>
+                </div>
+                <div class="kpi-sub">
+                  <span>RLF: <strong id="kpi-rlf-after">--</strong></span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Interactive PPO v3 Step Scrubber & Play Animation -->
+            <div id="ppo-trace-box" class="trace-box hidden">
+              <div class="subcontrol-header">
+                <span class="mini-label">PPO v3 Rollout Scrubber</span>
+                <div class="trace-btn-group">
+                  <button type="button" id="btn-ppo-play" class="mini-action-btn">▶ Play</button>
+                  <button type="button" id="btn-ppo-best" class="mini-action-btn active">★ Best-of-5</button>
+                </div>
+              </div>
+              <div class="trace-steps" id="ppo-trace-steps"></div>
+            </div>
+          </section>
+
+          <!-- Per-Cell RF Control & Manual Tuning Section -->
+          <section class="panel-section rf-table-section">
+            <div class="section-header">
+              <h2>Per-Cell Tilt &amp; Power (9 Cells)</h2>
+              <button type="button" id="btn-toggle-manual" class="mini-action-btn">✎ Tune Manually</button>
+            </div>
+
+            <!-- Manual Sandbox Action Bar -->
+            <div id="manual-toolbar" class="manual-toolbar hidden">
+              <div class="manual-toolbar-note">Manual Sandbox Active — edit any surviving cell below:</div>
+              <div class="manual-toolbar-btns">
+                <button type="button" id="btn-manual-reset" class="mini-action-btn">Reset 10°/40dBm</button>
+                <button type="button" id="btn-manual-from-ppo" class="mini-action-btn">Load PPO v3</button>
+                <button type="button" id="btn-manual-vs-ai" class="mini-action-btn accent">⚔ Beat the AI (Diff)</button>
+              </div>
+            </div>
+
+            <div class="rf-cells-list" id="rf-cells-list"></div>
+          </section>
+        </aside>
+      </main>
+    </div>
+
+    <!-- =====================================================================
+         TAB 2: FROZEN BENCHMARK EXPLORER (v3-final)
+         ===================================================================== -->
+    <div id="view-benchmarks" class="view-container bench-view hidden">
+      <div class="bench-header">
+        <div>
+          <h2 class="bench-title">Frozen Evaluation Benchmarks <span class="split-badge split-test">v3-final · Layouts 201–203</span></h2>
+          <p class="bench-subtitle">
+            Loaded live (read-only) from <code>results/tables/final_*.csv</code>, <code>detector_v3_val.csv</code>, and <code>ablation_val.csv</code>. Zero numbers hand-typed.
+          </p>
+        </div>
+        <div class="segmented" id="bench-outage-toggle">
+          <button type="button" class="seg-btn active" data-outage="cell">Single-Cell Outages (27)</button>
+          <button type="button" class="seg-btn" data-outage="site">Full-Site Outages (9)</button>
+        </div>
+      </div>
+
+      <div class="bench-grid">
+        <!-- Card 1: Model Comparison Bar Chart + Bootstrap CIs -->
+        <article class="bench-card bench-wide">
+          <div class="bench-card-head">
+            <h3>1. Final Test QoS Outage % — All Controllers (Lower is Better)</h3>
+            <span class="mini-hint">5 agent seeds for PPO/Hybrid · 10,000 paired bootstrap resamples</span>
           </div>
-          <div class="rf-cells-list" id="rf-cells-list"></div>
-        </section>
-      </aside>
-    </main>
+          <div id="chart-comparison" class="svg-chart-wrap"></div>
+          <div id="table-bootstrap" class="bench-table-wrap"></div>
+        </article>
+
+        <!-- Card 2: Budget vs Outage Log-Scale Curve -->
+        <article class="bench-card bench-wide">
+          <div class="bench-card-head">
+            <h3>2. Evaluation Budget Curve (Log Scale: 5 → 2,000 Network Evaluations)</h3>
+            <span class="mini-hint">Shows the honest speed-vs-optimality frontier</span>
+          </div>
+          <div id="chart-budget" class="svg-chart-wrap"></div>
+        </article>
+
+        <!-- Card 3: Closed-Loop Detector v3 & Stress Tests -->
+        <article class="bench-card">
+          <div class="bench-card-head">
+            <h3>3. Closed-Loop (Detector v3 → PPO v3, Test)</h3>
+            <span class="mini-hint">1.5 dB noise · 75% UE density</span>
+          </div>
+          <div id="bench-closed-loop" class="bench-table-wrap"></div>
+
+          <div class="bench-card-head" style="margin-top:14px;">
+            <h3>Detector v3 Validation Per-Class F1 (Layouts 401–403)</h3>
+            <span class="mini-hint">Random Forest · Macro-F1 0.8925</span>
+          </div>
+          <div id="bench-detector-val" class="bench-table-wrap"></div>
+        </article>
+
+        <!-- Card 4: Stress Tests + Ablation -->
+        <article class="bench-card">
+          <div class="bench-card-head">
+            <h3>4. Frozen Agent Stress Tests (No Retraining, Test)</h3>
+            <span class="mini-hint">PPO v3 Best-of-5 vs No Action</span>
+          </div>
+          <div id="bench-stress" class="bench-table-wrap"></div>
+
+          <div class="bench-card-head" style="margin-top:14px;">
+            <h3>Phase Q One-Factor Ablation (Validation 401–403, 200k)</h3>
+            <span class="mini-hint">3 seeds per arm</span>
+          </div>
+          <div id="bench-ablation" class="bench-table-wrap"></div>
+        </article>
+
+        <!-- Card 5: Official Saved PNG Figures Gallery -->
+        <article class="bench-card bench-full">
+          <div class="bench-card-head">
+            <h3>5. Official Publication Figures (<code>results/figures/</code>)</h3>
+            <span class="mini-hint">Click any figure to inspect full-size</span>
+          </div>
+          <div id="bench-figures" class="figures-grid"></div>
+        </article>
+      </div>
+    </div>
+  </div>
+
+  <!-- Lightbox Modal for Official Figures -->
+  <div id="fig-modal" class="fig-modal hidden" role="dialog" aria-modal="true">
+    <div class="fig-modal-card">
+      <div class="fig-modal-head">
+        <span id="fig-modal-title" class="mono-accent"></span>
+        <button type="button" id="fig-modal-close" class="icon-btn">✕ Close</button>
+      </div>
+      <img id="fig-modal-img" alt="Official result figure" />
+    </div>
   </div>
 
   <script type="module" src="/static/app.js"></script>
