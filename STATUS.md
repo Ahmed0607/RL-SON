@@ -1,6 +1,6 @@
 # STATUS
 
-## Current owner / last agent: OpenCode-DeepSeek, 2026-12-08 13:50
+## Current owner / last agent: OpenCode-DeepSeek, 2026-12-08 13:40
 
 ## NEXT ACTION
 Phase Q: ablation study on validation layouts 401–403 with 3 seeds × 200k steps per row — action space (continuous SAC vs MultiDiscrete PPO v3), observation (36-dim v2 vs 83-dim v3), reward (a/b/c), number of training layouts (1/5/21), warm start (BC on/off), best-of-5 (on/off) — then write `results/tables/ablation_val.csv`, `results/figures/ablation.png` and 4–6 sentences of interpretation in `docs/results.md`. Never touch layouts 201–203.
