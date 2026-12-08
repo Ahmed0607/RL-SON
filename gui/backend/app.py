@@ -10,7 +10,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from gui.backend.simulator import CellFaultState, MaskSource, ModelName, SonGuiEngine
+from gui.backend.simulator import CellFaultState, MaskSource, ModelName, ScenarioMode, SonGuiEngine
 from son.config import FIGURES_DIR
 
 FRONTEND_DIR = Path(__file__).resolve().parents[1] / "frontend"
@@ -54,6 +54,20 @@ class SimulateRequest(BaseModel):
     ppo_step: int | None = Field(default=None, ge=0, le=5)
 
 
+class LiveBenchmarkRequest(BaseModel):
+    layout_seed: int = Field(default=201)
+    scenario_mode: ScenarioMode = Field(default="custom")
+    cell_states: list[CellFaultState] | None = Field(default=None, min_length=9, max_length=9)
+    agent_seed: int = Field(default=42)
+    ppo_budget: int = Field(default=200, ge=6, le=200)
+    hybrid_budget: int = Field(default=1030, ge=6, le=1030)
+    mask_source: MaskSource = Field(default="oracle")
+    noise_db: float = Field(default=1.5, ge=0.0, le=6.0)
+    ue_density_pct: int = Field(default=100, ge=25, le=100)
+    noise_seed: int = Field(default=31415)
+    partial_drop_db: float = Field(default=20.0, ge=1.0, le=40.0)
+
+
 @app.get("/api/health")
 def health() -> dict[str, str]:
     return {"status": "ok"}
@@ -67,6 +81,28 @@ def get_meta() -> dict:
 @app.get("/api/benchmarks")
 def get_benchmarks() -> dict:
     return engine.get_benchmarks()
+
+
+@app.post("/api/benchmarks/live")
+def run_live_benchmarks(req: LiveBenchmarkRequest) -> dict:
+    try:
+        return engine.run_live_benchmarks(
+            layout_seed=req.layout_seed,
+            scenario_mode=req.scenario_mode,
+            cell_states=list(req.cell_states) if req.cell_states is not None else None,
+            agent_seed=req.agent_seed,
+            ppo_budget=req.ppo_budget,
+            hybrid_budget=req.hybrid_budget,
+            mask_source=req.mask_source,
+            noise_db=req.noise_db,
+            ue_density_pct=req.ue_density_pct,
+            noise_seed=req.noise_seed,
+            partial_drop_db=req.partial_drop_db,
+        )
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @app.get("/api/figures/{filename}")
