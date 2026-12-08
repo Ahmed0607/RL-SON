@@ -143,9 +143,31 @@ def run_simulation(req: SimulateRequest) -> dict:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
-# Mount frontend static assets and serve index.html at root
+# Mount frontend static assets and serve index.html + root-relative assets cleanly
 if FRONTEND_DIR.exists():
     app.mount("/static", StaticFiles(directory=str(FRONTEND_DIR)), name="static")
+
+
+def _serve_frontend_asset(filename: str, media_type: str) -> FileResponse:
+    path = FRONTEND_DIR / filename
+    if not path.exists():
+        raise HTTPException(status_code=404, detail=f"{filename} not found.")
+    return FileResponse(str(path), media_type=media_type)
+
+
+@app.get("/styles.css", include_in_schema=False)
+def serve_styles() -> FileResponse:
+    return _serve_frontend_asset("styles.css", "text/css")
+
+
+@app.get("/app.js", include_in_schema=False)
+def serve_app_js() -> FileResponse:
+    return _serve_frontend_asset("app.js", "application/javascript")
+
+
+@app.get("/rf_engine.js", include_in_schema=False)
+def serve_rf_engine_js() -> FileResponse:
+    return _serve_frontend_asset("rf_engine.js", "application/javascript")
 
 
 @app.get("/", include_in_schema=False)

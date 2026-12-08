@@ -11,7 +11,7 @@
       rel="stylesheet"
     />
     <title>RL·SON · 5G Self-Healing SON Workspace</title>
-    <link rel="stylesheet" href="/static/styles.css" />
+    <link rel="stylesheet" href="./styles.css" />
   </head>
   <body>
     <div id="app-root" class="app-root">
@@ -247,12 +247,18 @@
               <span id="layout-split-badge" class="status-badge badge-emerald"><span class="status-dot"></span><span>Test</span></span>
             </label>
 
-            <!-- Live Latency Pill -->
-            <div class="live-status-pill" title="Real-time NumPy + PyTorch CPU inference">
-              <span class="live-dot" aria-hidden="true"></span>
-              <span class="live-word" data-i18n="lblLive">Live</span>
+            <!-- Live Latency & Engine Mode Pill -->
+            <button
+              id="engine-mode-pill"
+              type="button"
+              class="live-status-pill"
+              style="cursor: pointer"
+              title="Click to configure Live FastAPI / Hugging Face Spaces backend or Standalone Browser Engine"
+            >
+              <span class="live-dot" id="engine-live-dot" aria-hidden="true"></span>
+              <span class="live-word" id="engine-mode-word" data-i18n="lblLive">Live</span>
               <span id="compute-badge" class="font-mono live-ms">0.0 ms</span>
-            </div>
+            </button>
 
             <span class="hdr-divider" aria-hidden="true"></span>
 
@@ -821,6 +827,7 @@
           <div class="settings-rail-group">Appearance</div>
           <button type="button" class="settings-rail-btn active" data-stab="appearance">Themes &amp; Palette</button>
           <button type="button" class="settings-rail-btn" data-stab="accessibility">Accessibility &amp; RTL</button>
+          <button type="button" class="settings-rail-btn" data-stab="engine">Backend Engine</button>
           <div class="settings-rail-foot">
             <span class="font-mono micro-muted">5 Palettes × 2 Modes</span>
           </div>
@@ -889,6 +896,42 @@
               </button>
             </div>
           </div>
+
+          <!-- Pane C: Backend Engine (Standalone JS vs Live FastAPI / HF Spaces) -->
+          <div id="settings-pane-engine" class="settings-pane hidden">
+            <div class="setting-row">
+              <div>
+                <div class="setting-label">Active Simulation Engine</div>
+                <div id="engine-status-desc" class="card-sub">Detecting FastAPI / Static GitHub Pages runtime…</div>
+              </div>
+              <span id="engine-status-badge" class="status-badge badge-emerald font-mono">Checking</span>
+            </div>
+
+            <div class="setting-block">
+              <div class="setting-label" style="margin-bottom: 6px">Optional Live PyTorch Backend URL (Hugging Face Spaces / Local FastAPI)</div>
+              <div class="card-sub" style="margin-bottom: 10px">
+                On GitHub Pages, precomputed RL policies &amp; in-browser 5G RF / Classical Search run locally with zero server needed. Connect a deployed FastAPI URL (via repo <code>Dockerfile</code> or local server) for live PyTorch inference on arbitrary multi-cell fault combos.
+              </div>
+              <div class="engine-url-row">
+                <input
+                  id="input-api-url"
+                  type="url"
+                  class="engine-url-input font-mono"
+                  placeholder="https://your-space.hf.space or http://127.0.0.1:8000"
+                  aria-label="Live backend API URL"
+                />
+                <button type="button" id="btn-api-connect" class="btn-primary btn-xs">Test &amp; Connect</button>
+                <button type="button" id="btn-api-standalone" class="btn-secondary btn-xs">Standalone JS</button>
+              </div>
+            </div>
+
+            <div class="setting-row">
+              <div>
+                <div class="setting-label">Shareable API Query Parameter</div>
+                <div class="card-sub font-mono">Append <code>?api=https://your-backend</code> to the URL to auto-connect</div>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
     </div>
@@ -907,6 +950,6 @@
     <!-- Toast Stack -->
     <div id="toast-stack" class="toast-stack" aria-live="polite"></div>
 
-    <script type="module" src="/static/app.js"></script>
+    <script type="module" src="./app.js"></script>
   </body>
 </html>

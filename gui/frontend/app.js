@@ -4,6 +4,8 @@
  * with zero third-party chart libraries and 100% preserved simulation features.
  */
 
+import { loadStaticBundle, runLiveBenchmarksOffline, simulateOffline } from "./rf_engine.js";
+
 const SVG_NS = "http://www.w3.org/2000/svg";
 
 const CELL_COLORS = [
@@ -218,6 +220,8 @@ const state = {
   benchFrontierPinnedKey: null,
   liveBenchData: null,
   liveBenchSeq: 0,
+  engineMode: "detecting", // live | standalone
+  apiBaseUrl: loadPref("son.apiUrl", ""),
 };
 
 const dom = {
@@ -244,11 +248,20 @@ const dom = {
   settingsPaneTitle: document.getElementById("settings-pane-title"),
   settingsPaneAppearance: document.getElementById("settings-pane-appearance"),
   settingsPaneAccessibility: document.getElementById("settings-pane-accessibility"),
+  settingsPaneEngine: document.getElementById("settings-pane-engine"),
   settingsModeGroup: document.getElementById("settings-mode-group"),
   palettePreviewGrid: document.getElementById("palette-preview-grid"),
   fontScaleGroup: document.getElementById("font-scale-group"),
   langGroup: document.getElementById("lang-group"),
   btnReduceMotion: document.getElementById("btn-reduce-motion"),
+  engineModePill: document.getElementById("engine-mode-pill"),
+  engineLiveDot: document.getElementById("engine-live-dot"),
+  engineModeWord: document.getElementById("engine-mode-word"),
+  engineStatusDesc: document.getElementById("engine-status-desc"),
+  engineStatusBadge: document.getElementById("engine-status-badge"),
+  inputApiUrl: document.getElementById("input-api-url"),
+  btnApiConnect: document.getElementById("btn-api-connect"),
+  btnApiStandalone: document.getElementById("btn-api-standalone"),
 
   storySteps: document.getElementById("story-steps"),
   btnStoryNext: document.getElementById("btn-story-next"),
@@ -1065,14 +1078,106 @@ function renderUeAllocation(data) {
 }
 
 // ============================================================================
+// Engine Detection & Dual-Mode URL Routing (Live FastAPI vs Standalone JS)
+// ============================================================================
+function normalizeApiBase(raw) {
+  return (raw || "").trim().replace(/\/+$/, "");
+}
+
+function apiUrl(path) {
+  const clean = path.startsWith("/") ? path : `/${path}`;
+  return state.apiBaseUrl ? `${state.apiBaseUrl}${clean}` : `.${clean}`;
+}
+
+function figureUrl(fname) {
+  if (state.engineMode === "standalone") {
+    return `./static-data/figures/${encodeURIComponent(fname)}`;
+  }
+  return apiUrl(`/api/figures/${encodeURIComponent(fname)}`);
+}
+
+async function probeApiHealth(baseUrl, timeoutMs = 1500) {
+  const url = baseUrl ? `${baseUrl}/api/health` : "./api/health";
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, { signal: ctrl.signal });
+    if (!res.ok) return false;
+    const d = await res.json();
+    return d?.status === "ok";
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function updateEngineStatusUI() {
+  const isLive = state.engineMode === "live";
+  if (dom.engineModeWord) {
+    dom.engineModeWord.textContent = isLive ? "Live API" : "Pages JS";
+  }
+  if (dom.engineLiveDot) {
+    dom.engineLiveDot.style.background = isLive ? "var(--color-emerald-400)" : "var(--color-sky-400)";
+  }
+  if (dom.engineStatusBadge) {
+    dom.engineStatusBadge.className = `status-badge font-mono ${isLive ? "badge-emerald" : "badge-sky"}`;
+    dom.engineStatusBadge.innerHTML = `<span class="status-dot"></span><span>${isLive ? "Live FastAPI" : "Standalone JS"}</span>`;
+  }
+  if (dom.engineStatusDesc) {
+    dom.engineStatusDesc.textContent = isLive
+      ? `Connected to PyTorch + FastAPI backend (${state.apiBaseUrl || window.location.origin}).`
+      : "Running 100% client-side in your browser (5G RF physics + Classical Search in JS + precomputed PyTorch policies).";
+  }
+  if (dom.inputApiUrl && dom.inputApiUrl.value !== state.apiBaseUrl) {
+    dom.inputApiUrl.value = state.apiBaseUrl;
+  }
+}
+
+async function detectEngine() {
+  const params = new URLSearchParams(window.location.search);
+  const apiParam = params.get("api");
+  if (apiParam !== null) {
+    const cleaned = normalizeApiBase(apiParam);
+    state.apiBaseUrl = cleaned;
+    savePref("son.apiUrl", cleaned);
+  }
+
+  if (state.apiBaseUrl) {
+    const ok = await probeApiHealth(state.apiBaseUrl, 2200);
+    if (ok) {
+      state.engineMode = "live";
+      updateEngineStatusUI();
+      return;
+    }
+  } else {
+    const sameOriginOk = await probeApiHealth("", 1200);
+    if (sameOriginOk) {
+      state.engineMode = "live";
+      updateEngineStatusUI();
+      return;
+    }
+  }
+
+  state.engineMode = "standalone";
+  updateEngineStatusUI();
+}
+
+// ============================================================================
 // Initialization
 // ============================================================================
 async function init() {
   applyPreferences();
+  await detectEngine();
 
-  const res = await fetch("/api/meta");
-  if (!res.ok) throw new Error(`Failed to load /api/meta: ${res.status}`);
-  state.meta = await res.json();
+  if (state.engineMode === "live") {
+    const res = await fetch(apiUrl("/api/meta"));
+    if (!res.ok) throw new Error(`Failed to load /api/meta: ${res.status}`);
+    state.meta = await res.json();
+  } else {
+    const bundle = await loadStaticBundle();
+    state.meta = bundle.meta;
+  }
 
   populateLayoutSelect();
   buildCellMatrix();
@@ -1394,23 +1499,67 @@ function bindEvents() {
     });
   });
 
-  // Settings Modal & 5-Palette Controls
-  const openSettings = () => dom.settingsModal.classList.remove("hidden");
+  // Settings Modal & 5-Palette + Backend Engine Controls
+  const switchSettingsTab = (stab) => {
+    dom.settingsRailBtns.forEach((b) => b.classList.toggle("active", b.dataset.stab === stab));
+    dom.settingsPaneAppearance.classList.toggle("hidden", stab !== "appearance");
+    dom.settingsPaneAccessibility.classList.toggle("hidden", stab !== "accessibility");
+    dom.settingsPaneEngine.classList.toggle("hidden", stab !== "engine");
+    dom.settingsPaneTitle.textContent =
+      stab === "appearance"
+        ? "Theme Palette & Color Mode"
+        : stab === "accessibility"
+          ? "Accessibility, Font Scale & RTL"
+          : "Simulation Backend Engine";
+  };
+  const openSettings = (stab = "appearance") => {
+    switchSettingsTab(stab);
+    updateEngineStatusUI();
+    dom.settingsModal.classList.remove("hidden");
+  };
   const closeSettings = () => dom.settingsModal.classList.add("hidden");
-  dom.btnOpenSettings.addEventListener("click", openSettings);
-  dom.btnOpenSettingsSb.addEventListener("click", openSettings);
+  dom.btnOpenSettings.addEventListener("click", () => openSettings("appearance"));
+  dom.btnOpenSettingsSb.addEventListener("click", () => openSettings("appearance"));
+  dom.engineModePill.addEventListener("click", () => openSettings("engine"));
   dom.btnCloseSettings.addEventListener("click", closeSettings);
   dom.settingsModal.addEventListener("click", (e) => {
     if (e.target === dom.settingsModal) closeSettings();
   });
   dom.settingsRailBtns.forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const stab = btn.dataset.stab;
-      dom.settingsRailBtns.forEach((b) => b.classList.toggle("active", b === btn));
-      dom.settingsPaneAppearance.classList.toggle("hidden", stab !== "appearance");
-      dom.settingsPaneAccessibility.classList.toggle("hidden", stab !== "accessibility");
-      dom.settingsPaneTitle.textContent = stab === "appearance" ? "Theme Palette & Color Mode" : "Accessibility, Font Scale & RTL";
-    });
+    btn.addEventListener("click", () => switchSettingsTab(btn.dataset.stab));
+  });
+  dom.btnApiConnect.addEventListener("click", async () => {
+    const candidate = normalizeApiBase(dom.inputApiUrl.value);
+    if (!candidate) {
+      showToast("Enter a FastAPI URL (or click Standalone JS)");
+      return;
+    }
+    dom.btnApiConnect.disabled = true;
+    const ok = await probeApiHealth(candidate, 3000);
+    dom.btnApiConnect.disabled = false;
+    if (!ok) {
+      showToast(`Could not reach ${candidate}/api/health`);
+      return;
+    }
+    state.apiBaseUrl = candidate;
+    savePref("son.apiUrl", candidate);
+    state.engineMode = "live";
+    state.benchmarks = null;
+    updateEngineStatusUI();
+    await runActiveMode();
+    if (state.activeTab === "benchmarks") refreshBenchmarkTab();
+    showToast(`Connected to Live API: ${candidate}`);
+  });
+  dom.btnApiStandalone.addEventListener("click", async () => {
+    state.apiBaseUrl = "";
+    savePref("son.apiUrl", "");
+    state.engineMode = "standalone";
+    state.benchmarks = null;
+    updateEngineStatusUI();
+    await loadStaticBundle();
+    await runActiveMode();
+    if (state.activeTab === "benchmarks") refreshBenchmarkTab();
+    showToast("Switched to Standalone Browser JS Engine");
   });
   dom.settingsModeGroup.querySelectorAll(".seg-btn").forEach((b) => {
     b.addEventListener("click", () => {
@@ -1732,10 +1881,14 @@ function buildSimPayload(overrides = {}) {
 }
 
 async function fetchSim(overrides = {}) {
-  const res = await fetch("/api/simulate", {
+  const payload = buildSimPayload(overrides);
+  if (state.engineMode === "standalone") {
+    return simulateOffline(payload);
+  }
+  const res = await fetch(apiUrl("/api/simulate"), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(buildSimPayload(overrides)),
+    body: JSON.stringify(payload),
   });
   if (!res.ok) throw new Error(`Simulation error (${res.status}): ${await res.text()}`);
   return res.json();
@@ -2271,23 +2424,29 @@ async function loadAndRenderLiveBenchmarks() {
   dom.benchLiveContent.classList.add("hidden");
 
   try {
-    const res = await fetch("/api/benchmarks/live", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        layout_seed: state.benchLayoutSeed,
-        scenario_mode: state.benchScenarioMode,
-        cell_states: state.cellStates,
-        agent_seed: state.benchAgentSeed,
-        ppo_budget: state.benchPpoBudget,
-        hybrid_budget: state.benchHybridBudget,
-        mask_source: state.maskSource,
-        noise_db: state.noiseDb,
-        ue_density_pct: state.ueDensityPct,
-      }),
-    });
-    if (!res.ok) throw new Error(`Live benchmark error (${res.status}): ${await res.text()}`);
-    const data = await res.json();
+    const reqBody = {
+      layout_seed: state.benchLayoutSeed,
+      scenario_mode: state.benchScenarioMode,
+      cell_states: state.cellStates,
+      agent_seed: state.benchAgentSeed,
+      ppo_budget: state.benchPpoBudget,
+      hybrid_budget: state.benchHybridBudget,
+      mask_source: state.maskSource,
+      noise_db: state.noiseDb,
+      ue_density_pct: state.ueDensityPct,
+    };
+    let data;
+    if (state.engineMode === "standalone") {
+      data = await runLiveBenchmarksOffline(reqBody);
+    } else {
+      const res = await fetch(apiUrl("/api/benchmarks/live"), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(reqBody),
+      });
+      if (!res.ok) throw new Error(`Live benchmark error (${res.status}): ${await res.text()}`);
+      data = await res.json();
+    }
     if (seq !== state.liveBenchSeq) return;
     state.liveBenchData = data;
     renderLiveBenchmarks(data);
@@ -3435,9 +3594,14 @@ function renderLiveLeaderboard(D) {
 // ============================================================================
 async function loadAndRenderBenchmarks() {
   if (!state.benchmarks) {
-    const res = await fetch("/api/benchmarks");
-    if (!res.ok) return;
-    state.benchmarks = await res.json();
+    if (state.engineMode === "standalone") {
+      const bundle = await loadStaticBundle();
+      state.benchmarks = bundle.benchmarks;
+    } else {
+      const res = await fetch(apiUrl("/api/benchmarks"));
+      if (!res.ok) return;
+      state.benchmarks = await res.json();
+    }
   }
   renderBenchmarks();
 }
@@ -3627,12 +3791,13 @@ function renderBenchmarks() {
   dom.benchFigures.innerHTML = "";
   const priorityFigs = B.figures.filter((f) => f.startsWith("final_") || f.includes("detector_v3") || f.includes("ablation") || f.includes("learning_curve_ppo_v3"));
   for (const fname of priorityFigs) {
+    const fSrc = figureUrl(fname);
     const card = document.createElement("div");
     card.className = "fig-thumb";
-    card.innerHTML = `<img src="/api/figures/${encodeURIComponent(fname)}" alt="${fname}" loading="lazy" /><div class="fig-thumb-cap">${fname}</div>`;
+    card.innerHTML = `<img src="${fSrc}" alt="${fname}" loading="lazy" /><div class="fig-thumb-cap">${fname}</div>`;
     card.addEventListener("click", () => {
       dom.figModalTitle.textContent = `results/figures/${fname}`;
-      dom.figModalImg.src = `/api/figures/${encodeURIComponent(fname)}`;
+      dom.figModalImg.src = fSrc;
       dom.figModal.classList.remove("hidden");
     });
     dom.benchFigures.appendChild(card);

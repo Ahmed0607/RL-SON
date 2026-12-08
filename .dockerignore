@@ -1,0 +1,14 @@
+.venv/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.git/
+site/
+archive/
+notebooks/
+logs/
+*.log
+temp/
+tmp/
+UI_UX_Design_System_Agent_Spec.md
