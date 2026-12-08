@@ -1,0 +1,29 @@
+{
+  "algorithm": "PPO",
+  "env": "SonCompensationEnvV3",
+  "seed": 42,
+  "total_timesteps": 200000,
+  "train_bank_seeds": [
+    42,
+    101,
+    102,
+    103,
+    104
+  ],
+  "reward": "b",
+  "action_mode": "discrete",
+  "obs_mode": "rich",
+  "n_envs": 8,
+  "net_arch": [
+    128,
+    128
+  ],
+  "learning_rate": 0.0003,
+  "learning_rate_schedule": "linear",
+  "n_steps": 1024,
+  "batch_size": 256,
+  "ent_coef": 0.01,
+  "double_outage_prob": 0.0,
+  "device": "cpu",
+  "out_path": "C:\\Users\\ADMIN\\Documents\\Default Project\\RL-SON\\models\\ppo_v3_ablation\\abl_layouts_5_seed42.zip"
+}

@@ -1,0 +1,15 @@
+arm,factor,setting,outage_type,best5,last,best_minus_last_pp
+action_continuous,actions,continuous (18-dim Box),cell,18.575,18.973,-0.398
+action_continuous,actions,continuous (18-dim Box),site,20.988,21.584,-0.596
+layouts_1,train_layouts,1 layout (seed 42),cell,19.398,20.406,-1.008
+layouts_1,train_layouts,1 layout (seed 42),site,21.073,22.265,-1.192
+layouts_5,train_layouts,"5 layouts (42, 101-104)",cell,19.256,20.903,-1.647
+layouts_5,train_layouts,"5 layouts (42, 101-104)",site,22.009,23.883,-1.874
+obs_v2,observation,old v2 (36-dim),cell,19.115,21.456,-2.341
+obs_v2,observation,old v2 (36-dim),site,21.03,22.52,-1.49
+reference,reference,discrete / rich / b / 21 layouts,cell,18.476,19.483,-1.007
+reference,reference,discrete / rich / b / 21 layouts,site,20.945,22.307,-1.362
+reward_a,reward,a (absolute QoS + SINR + TP),cell,18.774,19.938,-1.164
+reward_a,reward,a (absolute QoS + SINR + TP),site,20.903,21.711,-0.808
+reward_c,reward,c (a + P5 SINR),cell,18.76,20.122,-1.362
+reward_c,reward,c (a + P5 SINR),site,21.073,21.413,-0.34

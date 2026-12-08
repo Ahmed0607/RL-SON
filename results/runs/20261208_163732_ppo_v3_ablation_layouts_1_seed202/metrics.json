@@ -1,0 +1,7 @@
+{
+  "seed": 202,
+  "steps": 200000,
+  "reward": "b",
+  "model_path": "C:\\Users\\ADMIN\\Documents\\Default Project\\RL-SON\\models\\ppo_v3_ablation\\abl_layouts_1_seed202.zip",
+  "monitor_csv": "C:\\Users\\ADMIN\\Documents\\Default Project\\RL-SON\\results\\runs\\20261208_163732_ppo_v3_ablation_layouts_1_seed202\\monitor.csv"
+}

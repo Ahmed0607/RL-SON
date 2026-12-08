@@ -1,9 +1,9 @@
 # STATUS
 
-## Current owner / last agent: OpenCode-DeepSeek, 2026-12-08 13:40
+## Current owner / last agent: OpenCode-DeepSeek, 2026-12-08 16:20
 
 ## NEXT ACTION
-Phase Q: ablation study on validation layouts 401–403 with 3 seeds × 200k steps per row — action space (continuous SAC vs MultiDiscrete PPO v3), observation (36-dim v2 vs 83-dim v3), reward (a/b/c), number of training layouts (1/5/21), warm start (BC on/off), best-of-5 (on/off) — then write `results/tables/ablation_val.csv`, `results/figures/ablation.png` and 4–6 sentences of interpretation in `docs/results.md`. Never touch layouts 201–203.
+Phase R: run `src/son/evaluate_final.py` **once** on layouts 201–203 (all 12 scenarios): baselines no_action / max_power / greedy_tilt / random_search(2000) / simulated_annealing(2000), 5 frozen PPO v3 last-step and best-of-5, hybrid at total budgets 26/51/96/206, closed loop at 1.5 dB noise / 75% UE subset, Phase P stress axes, and paired bootstrap 95% CI vs random-2000 and SA-2000; write `results/tables/final_*` and `results/figures/final_*.png`, then update STATUS and commit `Phase R: final test evaluation`. Do not tune anything on these numbers.
 
 ## Phase N plan (3 lines, written before coding)
 1. `src/son/envs_v3.py`: `MultiDiscrete([5]*9+[6]*9)` actions, 83-dim rich observation, reward variants a/b/c, best-of-episode tracking; `tests/test_env_v3.py` uses `check_env`.
@@ -39,12 +39,12 @@ One reference 200k run measured at **14.8 min** (2 threads, 21 layouts). 21 runs
 | N | DONE | `src/son/envs_v3.py`, `src/son/train_v3.py`, `src/son/evaluate_v3_rl.py`, `src/son/hybrid_v3.py`, `models/ppo_v3_seed*.zip`, `results/tables/val_sweep_ppo_v3.csv`/`.md`, `results/tables/val_sweep_reward*.csv`, `results/tables/budget_curve_hybrid_val.csv`/`.md`, `results/figures/learning_curve_ppo_v3.png`, `results/figures/budget_curve_val_v3.png` | Reward b selected on val (200k, 1 seed). 5 seeds × 500k, best-of-5 at 6 evals: **19.00 ± 0.51% cell / 22.17 ± 0.52% site**; last-step 20.93 / 23.27. Beats every classical method at ≤10 evals (random-10 27.12/27.33, SA-10 31.59/25.42, CD-10 36.19/32.82). Hybrid at 206 evals: 10.91/16.12 vs SA-2000 8.98/14.69 (gap +1.92/+1.43, target met on site, missed by 0.42 pt on cell) |
 | O | DONE | `src/son/detector_v3.py`, `src/son/closed_loop_v3.py`, `data/son_dataset_v3.csv`, `models/fault_detector_v3.pkl`, `results/tables/detector_v3_val.csv`/`.md`, `results/tables/detector_v3_mask_match_val.csv`/`.md`, `results/tables/closed_loop_v3_val.csv`/`.md`, `results/figures/detector_v3_confusion_matrix.png`, `tests/test_detector_v3.py` | 5 fault types, ±1.5 dB noise, 70–100% UE subsets, context features; RF wins val macro-F1 **0.8925** (HistGB 0.8863, ET 0.8862), accuracy 0.9581. Control-mask exact (failed|partial): 89–100% for faults; failed-mask single-cell 57–67% because -20 dB partial is indistinguishable. Closed loop (noise 1.5) QoS gap oracle vs detected **0.00 cell / 0.00 site** (strict failed mask +0.02 cell) |
 | P | DONE | `src/son/stress_v3.py`, `tests/test_stress_v3.py`, `results/tables/stress_val.csv`/`.md`, `results/tables/stress_val_raw.csv`, `results/figures/stress_val.png` | Frozen 5 PPO v3 agents, no retraining. In-distribution 19.00/22.17. Double-cell (all 36 pairs): **18.79 ± 4.92 cell-like** (no action 35.72, max power 32.79). UE 50%: 19.16/20.81; UE 75%: 19.11/21.37; start 10°/43 dBm: 19.30/22.20; detector noise 0/1.5/3 dB (75% UEs): 19.17/21.37 identical — control mask verified noise-invariant for all 36 val combinations. Worst degradation +0.31 pt |
-| Q | TODO | `results/tables/ablation_val.csv`, `results/figures/ablation.png` | Ablations, 3 seeds each, validation layouts, 200k steps |
+| Q | DONE | `src/son/ablation.py`, `scripts/run_ablation.py`, `tests/test_ablation.py`, `models/ppo_v3_ablation/*.zip` (21), `results/tables/ablation_val.csv`/`.md`, `results/tables/ablation_val_raw.csv`, `results/tables/ablation_best_of_5_delta.csv`, `results/figures/ablation.png`, `docs/results.md` §9 | 7 arms x 3 seeds (42,101,202) x 200k steps, validation 401-403 only. Reference best-of-5 **18.48 ± 0.31 cell / 20.95 ± 0.44 site**. Continuous 18.57/20.99 (≈tie); old 36-dim obs 19.11/21.03 (+0.63/+0.08); reward a 18.77/20.90, c 18.76/21.07 (all within noise); 1 layout 19.40/21.07, 5 layouts 19.26/22.01; best-of-5 helps every arm (−0.34 to −2.34 pt) |
 | R | TODO | `src/son/evaluate_final.py`, `results/tables/final_*` | Final test run once, paired bootstrap CI, closed loop, stress numbers |
 | S | TODO | `docs/REPORT.md`, `docs/VIVA_QA.md`, `docs/presentation_outline.md`, `README.md` | Report, viva Q&A, slides, final README, tag `v3-final` |
 
 ## In-progress marker
-None. Phases K–P are complete on branch `phase-k-improvements`. Phase Q has not started; it needs `src/son/train_v3.py` (reward/step options), `src/son/envs.py` (36-dim v2 obs), `src/son/train_ppo.py` (v2 continuous action) and `models/ppo_v3_seed*.zip` as the best-of-5 reference.
+None. Phase Q is complete; Phase R code is written (`src/son/evaluate_final.py`, `tests/test_final.py`) but the single final test run has **not** been executed yet.
 
 ## Decisions
 1. Repo root is `C:\Users\Ezzat-PC\Desktop\Project` (files moved from `drive-download-20261207T132835Z-1-001/` into `data/`, `models/`, and `archive/original_notebooks/`).
@@ -68,6 +68,9 @@ None. Phases K–P are complete on branch `phase-k-improvements`. Phase Q has no
 19. Phase P fixes one UE subset per (layout, density) with seed `5000 + layout + percent`, and passes the indices into the env (`ue_indices` option), so PPO and the baselines see exactly the same users. This avoids confounding method differences with random subset draws.
 20. Phase P uses the nearest available tilt to the requested 8°: tilt levels are 0/5/10/15/20°, so 8° becomes **10°**; the only real change in that axis is 40 → 43 dBm. Documented rather than silently rounding.
 21. Phase P detector-noise rows use the 75% UE subset because the full-86-UE control mask is completely noise-invariant (verified) and the subset matches the detector's training condition. The flat 0/1.5/3 dB result is reported as measured.
+22. Phase Q uses 200k steps for every arm (including the reference), not the 500k of the frozen Phase N agents. This keeps the 21-run sweep at ~65 min; cross-budget comparisons to Phase N are explicitly avoided in `docs/results.md` §9.
+23. Phase Q omitted the optional behaviour-cloning warm-start arm, as instructed, because the 7 planned one-factor arms already completed. The best-of-5 axis is a paired comparison from the same rollout and needs no retraining.
+24. Phase Q keeps the full 21-layout set as the reference after the layout arms confirmed it is the best site-outage configuration; no model was retrained or replaced on the basis of the test layouts (untouched).
 
 ## Known issues / failed attempts
 - `colab new -s son --gpu T4` hung/timed out when piped; `colab run --gpu T4 --keep --timeout 0 -s son <script>` works reliably. Also, an existing unmanaged Colab T4 session must be stopped (`colab stop -s <id>`) before allocating a new free-tier T4.
@@ -81,6 +84,8 @@ None. Phases K–P are complete on branch `phase-k-improvements`. Phase Q has no
 - `models/fault_detector_v3.pkl` is ~33 MB (300-tree RF). If repo size becomes a problem, switch to HistGB (0.8863 macro-F1, ~1 MB) — do not silently swap it.
 - Phase P: the detector-noise axis is exactly flat (0/1.5/3 dB give identical QoS) because the closed-loop control mask does not change at any of the 36 validation combinations. This is a genuine robustness result, not a caching bug; the diagnostic 4-class labels still change with noise (section 7 mask-match table).
 - Phase P: double-cell outages are not harder than single-cell for this agent (18.79 vs 19.00), so a `ppo_v3b` retrain with 20% double outages is **not** needed. Do not add one without new evidence.
+- Phase Q: at 3 seeds x 200k steps, reward variants a (18.77/20.90) and c (18.76/21.07) are within one seed std of b (18.48/20.95). The earlier single-seed 200k ordering that selected b is therefore not reproduced; this is reported in `docs/results.md` §9 and b is kept as a defensible default, not claimed as a measured improvement. No retraining was done.
+- Phase Q: continuous actions tie discrete actions at best-of-5 (18.57/20.99 vs 18.48/20.95), so the action space is not the bottleneck. The old 36-dim observation is the only arm with a clearly worse last-step cell result (21.46 vs 19.48). Do not re-open the observation design without a new hypothesis.
 
 ## Commands that work on this machine
 ```powershell
@@ -110,8 +115,8 @@ powershell -ExecutionPolicy Bypass -File scripts\run_sac_v3.ps1
 - [x] N RL v3 (N1–N7 as needed)
 - [x] O detector v3
 - [x] P stress tests
-- [ ] Q ablation
+- [x] Q ablation
 - [ ] R final evaluation (once)
 - [ ] S report/README/viva
-- [x] `pytest -q` green (48 passed after Phase P)
+- [x] `pytest -q` green (**58 passed** on 2026-12-08, fresh Python 3.12 venv)
 - [x] no FROZEN item changed (`git diff archive/ data/gain_bank_clean.npz src/son/kpi.py` is empty)
