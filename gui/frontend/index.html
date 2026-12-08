@@ -540,27 +540,175 @@
         </main>
 
         <!-- =================================================================
-             VIEW 2: FROZEN BENCHMARK EXPLORER (v3-final)
+             VIEW 2: LIVE DYNAMIC ANALYTICS & FROZEN BENCHMARKS (v3-final)
              ================================================================= -->
         <main id="view-benchmarks" class="page-main hidden animate-fade-up">
           <div class="bench-header">
             <div>
               <h1 class="page-title">
-                <span data-i18n="benchTitle">Frozen Benchmarks</span>
-                <span class="status-badge badge-emerald font-mono"><span class="status-dot"></span>v3-final · Layouts 201–203</span>
+                <span data-i18n="benchTitle">Analytics &amp; Benchmarks</span>
+                <span id="bench-mode-badge" class="status-badge badge-emerald font-mono"><span class="status-dot"></span>Live Real-Time Engine</span>
               </h1>
-              <p class="page-subtitle">
-                Loaded directly (read-only) from <code>results/tables/final_*.csv</code>, <code>detector_v3_val.csv</code>, and <code>ablation_val.csv</code>.
+              <p id="bench-subtitle" class="page-subtitle">
+                Evaluating all 12 controllers in real time on the active layout &amp; fault scenario (including PPO up to 200 evals &amp; Hybrid up to 1,030 evals).
               </p>
             </div>
 
-            <div class="seg-track" id="bench-outage-toggle">
-              <button type="button" class="seg-btn active" data-outage="cell">Single-Cell (27)</button>
-              <button type="button" class="seg-btn" data-outage="site">Full-Site (9)</button>
+            <div class="bench-top-actions">
+              <div class="seg-track" id="bench-mode-toggle">
+                <button type="button" class="seg-btn active" data-bmode="live">Live Dynamic Analytics</button>
+                <button type="button" class="seg-btn" data-bmode="frozen">Frozen Benchmarks (v3-final)</button>
+              </div>
+              <div class="seg-track hidden" id="bench-outage-toggle">
+                <button type="button" class="seg-btn active" data-outage="cell">Single-Cell (27)</button>
+                <button type="button" class="seg-btn" data-outage="site">Full-Site (9)</button>
+              </div>
             </div>
           </div>
 
-          <div class="bench-grid">
+          <!-- ===============================================================
+               SUB-VIEW A: LIVE DYNAMIC ANALYTICS (Spec Section 6 Blueprints)
+               =============================================================== -->
+          <div id="bench-live-view" class="bench-live-stack">
+            <!-- Dynamic Control Strip -->
+            <section class="card bench-controls-card" aria-label="Live Benchmark Controls">
+              <div class="bench-ctrl-group">
+                <span class="micro-kicker">Scenario</span>
+                <select id="bench-scenario-select" class="diff-select" aria-label="Select benchmark scenario">
+                  <option value="custom">Active NOC Fault (Synced)</option>
+                  <option value="single_cell">Single Cell (Site0_Sec1)</option>
+                  <option value="full_site">Full Site (Site1 Down)</option>
+                  <option value="double_cell">Double Cell (S0·C1 + S2·C1)</option>
+                  <option value="partial">Partial Fault (−20 dB)</option>
+                  <option value="all_sites">All 3 Sites (Mean)</option>
+                  <option value="all_cells">All 9 Cells (Mean)</option>
+                  <option value="healthy">Healthy Baseline</option>
+                </select>
+              </div>
+
+              <div class="bench-ctrl-group">
+                <span class="micro-kicker">Layout</span>
+                <select id="bench-layout-select" class="diff-select" aria-label="Select benchmark layout seed"></select>
+              </div>
+
+              <div class="bench-ctrl-group">
+                <span class="micro-kicker">Seed</span>
+                <div class="seg-track seg-sm" id="bench-seed-group"></div>
+              </div>
+
+              <div class="bench-ctrl-group">
+                <span class="micro-kicker">PPO v3 Evals</span>
+                <div class="seg-track seg-sm" id="bench-ppo-budget-group"></div>
+              </div>
+
+              <div class="bench-ctrl-group">
+                <span class="micro-kicker">Hybrid Evals</span>
+                <div class="seg-track seg-sm" id="bench-hybrid-budget-group"></div>
+              </div>
+
+              <div class="bench-ctrl-meta">
+                <span id="bench-live-ms" class="status-badge badge-neutral font-mono">-- ms</span>
+              </div>
+            </section>
+
+            <!-- Loading Skeleton (Spec Section 7.3) -->
+            <div id="bench-live-skeleton" class="bench-skeleton-wrap hidden" aria-hidden="true">
+              <div class="bento-kpi-row">
+                <div class="skeleton skel-kpi"></div>
+                <div class="skeleton skel-kpi"></div>
+                <div class="skeleton skel-kpi"></div>
+                <div class="skeleton skel-kpi"></div>
+              </div>
+              <div class="skeleton skel-panel"></div>
+            </div>
+
+            <!-- Live Analytics Content -->
+            <div id="bench-live-content" class="bench-live-stack">
+              <!-- Pattern 1: 4-Column Executive Bento KPI Row -->
+              <section class="bento-kpi-row" id="bench-kpi-row"></section>
+
+              <!-- Pattern 6: 2x2 Interactive SVG Scatter / Quadrant Matrix (7-col + 5-col) -->
+              <section class="card bench-card">
+                <div class="bench-card-head">
+                  <div>
+                    <h2 class="card-title">1. Efficiency vs. Optimality Quadrant Matrix</h2>
+                    <span class="card-sub">X: Network Evaluations (log scale, left = faster) · Y: QoS Recovery (pp, higher = better) · Bubble Area: Throughput (Mbps)</span>
+                  </div>
+                  <div class="seg-track seg-sm" id="bench-quad-filter">
+                    <button type="button" class="seg-btn active" data-q="all">All</button>
+                    <button type="button" class="seg-btn" data-q="q_fast_win">Fast Wins</button>
+                    <button type="button" class="seg-btn" data-q="q_heavy">Heavy Opt</button>
+                    <button type="button" class="seg-btn" data-q="q_weak">Weak</button>
+                  </div>
+                </div>
+
+                <div class="quadrant-grid">
+                  <div class="quadrant-plot-wrap" id="bench-scatter-wrap"></div>
+                  <div class="inset-tile quadrant-inspector" id="bench-scatter-inspector"></div>
+                </div>
+              </section>
+
+              <!-- Pattern 8: Multi-Stage Recovery Waterfall (7-col) + Live Budget Frontier & Goal Bars (5-col) -->
+              <section class="waterfall-split-grid">
+                <article class="card bench-card wf-col">
+                  <div class="bench-card-head">
+                    <div>
+                      <h2 class="card-title">2. Multi-Stage QoS Recovery Waterfall</h2>
+                      <span class="card-sub">How outage degrades coverage and how each RL / SA stage recovers users</span>
+                    </div>
+                    <span id="wf-summary-badge" class="status-badge badge-emerald font-mono">--</span>
+                  </div>
+                  <div id="bench-waterfall" class="wf-stack"></div>
+                </article>
+
+                <article class="card bench-card goal-col">
+                  <div class="bench-card-head">
+                    <div>
+                      <h2 class="card-title">3. Live Budget Curve &amp; Goal vs. Actual</h2>
+                      <span class="card-sub">Dashed target = Simulated Annealing (2,000 evals)</span>
+                    </div>
+                  </div>
+                  <div id="bench-live-budget-svg" class="svg-chart-wrap"></div>
+                  <div id="bench-goal-bars" class="goal-bars-card inset-tile"></div>
+                </article>
+              </section>
+
+              <!-- Pattern 7: 9-Cell x Controller Intensity Heatmap Matrix -->
+              <section class="card bench-card">
+                <div class="bench-card-head">
+                  <div>
+                    <h2 class="card-title">4. Per-Cell Intensity Matrix (9 Cells × All Controllers)</h2>
+                    <span class="card-sub">Hover any tile to inspect cell-level QoS outage, mean SINR, or UE load under that controller</span>
+                  </div>
+                  <div class="seg-track seg-sm" id="bench-heatmap-metric">
+                    <button type="button" class="seg-btn active" data-hm="qos">Cell QoS %</button>
+                    <button type="button" class="seg-btn" data-hm="sinr">Cell SINR dB</button>
+                    <button type="button" class="seg-btn" data-hm="load">UE Load</button>
+                  </div>
+                </div>
+
+                <div id="bench-heatmap-wrap" class="heatmap-scroll"></div>
+                <div id="bench-heatmap-inspector" class="heatmap-inspector inset-tile"></div>
+                <div id="bench-heatmap-insights" class="heatmap-insights-row"></div>
+              </section>
+
+              <!-- Pattern 5 + Section 7.2 Live Leaderboard Table -->
+              <section class="card bench-card bench-table-card">
+                <div class="bench-card-head">
+                  <div>
+                    <h2 class="card-title">5. Live Controller Leaderboard</h2>
+                    <span class="card-sub">Click &ldquo;Open on Map&rdquo; to jump straight to Live NOC with that exact controller and budget</span>
+                  </div>
+                </div>
+                <div id="bench-live-table" class="bench-table-wrap"></div>
+              </section>
+            </div>
+          </div>
+
+          <!-- ===============================================================
+               SUB-VIEW B: FROZEN REPORT BENCHMARKS (v3-final, Layouts 201-203)
+               =============================================================== -->
+          <div id="bench-frozen-view" class="bench-grid hidden">
             <!-- Card 1: Horizontal Progress Breakdown Comparison + Bootstrap CIs -->
             <article class="card bench-card">
               <div class="bench-card-head">

@@ -233,3 +233,52 @@ def test_extended_ppo_200_and_hybrid_1030_budgets() -> None:
     h_map = {pt["budget"]: pt["qos_outage_pct"] for pt in dh["hybrid_curve"]}
     assert set(h_map.keys()) == {6, 26, 51, 96, 206, 506, 1030}
     assert h_map[1030] <= h_map[6]
+
+
+def test_live_benchmarks_endpoint() -> None:
+    cell_states = ["healthy"] * 9
+    cell_states[1] = "failed"
+
+    r_custom = client.post(
+        "/api/benchmarks/live",
+        json={
+            "layout_seed": 201,
+            "scenario_mode": "custom",
+            "cell_states": cell_states,
+            "agent_seed": 42,
+            "ppo_budget": 200,
+            "hybrid_budget": 1030,
+        },
+    )
+    assert r_custom.status_code == 200, r_custom.text
+    d = r_custom.json()
+    assert d["n_scenarios"] == 1
+    assert len(d["ppo_curve"]) == 5
+    assert [pt["budget"] for pt in d["ppo_curve"]] == [6, 26, 51, 101, 200]
+    assert len(d["hybrid_curve"]) == 7
+    assert [pt["budget"] for pt in d["hybrid_curve"]] == [6, 26, 51, 96, 206, 506, 1030]
+    assert len(d["waterfall"]) >= 5
+
+    ids = {m["id"] for m in d["methods"]}
+    assert {"no_action", "max_power", "greedy_tilt", "ppo_v3_6", "ppo_v3_200", "hybrid_206", "hybrid_1030", "random_search", "simulated_annealing"}.issubset(ids)
+    for m in d["methods"]:
+        assert len(m["cell_qos_ratios"]) == 9
+        assert len(m["cell_mean_sinr_db"]) == 9
+        assert len(m["cell_loads"]) == 9
+
+    # Multi-scenario sweep: all 3 full-site outages averaged
+    r_sites = client.post(
+        "/api/benchmarks/live",
+        json={
+            "layout_seed": 201,
+            "scenario_mode": "all_sites",
+            "agent_seed": 42,
+            "ppo_budget": 200,
+            "hybrid_budget": 1030,
+        },
+    )
+    assert r_sites.status_code == 200
+    ds = r_sites.json()
+    assert ds["n_scenarios"] == 3
+    assert ds["scenario_mode"] == "all_sites"
+    assert len(ds["methods"]) >= 10

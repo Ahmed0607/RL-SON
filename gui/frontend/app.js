@@ -203,6 +203,17 @@ const state = {
   diffSeq: 0,
   benchmarks: null,
   benchOutageType: "cell",
+  benchMode: "live", // live | frozen
+  benchScenarioMode: "custom",
+  benchLayoutSeed: 201,
+  benchAgentSeed: 42,
+  benchPpoBudget: 200,
+  benchHybridBudget: 1030,
+  benchSelectedMethodId: "ppo_v3_200",
+  benchQuadrantFilter: "all",
+  benchHeatmapMetric: "qos",
+  liveBenchData: null,
+  liveBenchSeq: 0,
 };
 
 const dom = {
@@ -337,7 +348,34 @@ const dom = {
   btnManualVsAi: document.getElementById("btn-manual-vs-ai"),
   rfCellsList: document.getElementById("rf-cells-list"),
 
+  benchModeBadge: document.getElementById("bench-mode-badge"),
+  benchSubtitle: document.getElementById("bench-subtitle"),
+  benchModeToggle: document.getElementById("bench-mode-toggle"),
   benchOutageToggle: document.getElementById("bench-outage-toggle"),
+  benchLiveView: document.getElementById("bench-live-view"),
+  benchFrozenView: document.getElementById("bench-frozen-view"),
+  benchScenarioSelect: document.getElementById("bench-scenario-select"),
+  benchLayoutSelect: document.getElementById("bench-layout-select"),
+  benchSeedGroup: document.getElementById("bench-seed-group"),
+  benchPpoBudgetGroup: document.getElementById("bench-ppo-budget-group"),
+  benchHybridBudgetGroup: document.getElementById("bench-hybrid-budget-group"),
+  benchLiveMs: document.getElementById("bench-live-ms"),
+  benchLiveSkeleton: document.getElementById("bench-live-skeleton"),
+  benchLiveContent: document.getElementById("bench-live-content"),
+  benchKpiRow: document.getElementById("bench-kpi-row"),
+  benchQuadFilter: document.getElementById("bench-quad-filter"),
+  benchScatterWrap: document.getElementById("bench-scatter-wrap"),
+  benchScatterInspector: document.getElementById("bench-scatter-inspector"),
+  wfSummaryBadge: document.getElementById("wf-summary-badge"),
+  benchWaterfall: document.getElementById("bench-waterfall"),
+  benchLiveBudgetSvg: document.getElementById("bench-live-budget-svg"),
+  benchGoalBars: document.getElementById("bench-goal-bars"),
+  benchHeatmapMetric: document.getElementById("bench-heatmap-metric"),
+  benchHeatmapWrap: document.getElementById("bench-heatmap-wrap"),
+  benchHeatmapInspector: document.getElementById("bench-heatmap-inspector"),
+  benchHeatmapInsights: document.getElementById("bench-heatmap-insights"),
+  benchLiveTable: document.getElementById("bench-live-table"),
+
   chartComparison: document.getElementById("chart-comparison"),
   tableBootstrap: document.getElementById("table-bootstrap"),
   chartBudget: document.getElementById("chart-budget"),
@@ -1034,6 +1072,7 @@ async function init() {
   buildSeedPills();
   buildPpoTicks();
   buildHybridTicks();
+  initBenchmarkControls();
   bindEvents();
 
   await runActiveMode();
@@ -1342,7 +1381,7 @@ function bindEvents() {
       dom.viewNoc.classList.toggle("hidden", state.activeTab !== "noc");
       dom.viewBenchmarks.classList.toggle("hidden", state.activeTab !== "benchmarks");
       dom.layoutPickerWrap.classList.toggle("hidden", state.activeTab !== "noc");
-      if (state.activeTab === "benchmarks") loadAndRenderBenchmarks();
+      if (state.activeTab === "benchmarks") refreshBenchmarkTab();
     });
   });
 
@@ -1368,7 +1407,7 @@ function bindEvents() {
     b.addEventListener("click", () => {
       state.theme = b.dataset.tmode;
       applyPreferences();
-      if (state.activeTab === "benchmarks" && state.benchmarks) renderBenchmarks();
+      if (state.activeTab === "benchmarks") refreshBenchmarkTab();
     });
   });
   dom.fontScaleGroup.querySelectorAll(".seg-btn").forEach((b) => {
@@ -1393,7 +1432,7 @@ function bindEvents() {
   dom.themeToggle.addEventListener("click", () => {
     state.theme = state.theme === "dark" ? "light" : "dark";
     applyPreferences();
-    if (state.activeTab === "benchmarks" && state.benchmarks) renderBenchmarks();
+    if (state.activeTab === "benchmarks") refreshBenchmarkTab();
   });
 
   // Story mode stepper
@@ -1554,7 +1593,36 @@ function bindEvents() {
     setMapMode("diff");
   });
 
-  // Benchmarks & Figure Lightbox
+  // Benchmarks (Live Dynamic vs Frozen) & Figure Lightbox
+  dom.benchModeToggle.querySelectorAll(".seg-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.benchMode = btn.dataset.bmode;
+      dom.benchModeToggle.querySelectorAll(".seg-btn").forEach((b) => b.classList.toggle("active", b === btn));
+      refreshBenchmarkTab();
+    });
+  });
+  dom.benchScenarioSelect.addEventListener("change", () => {
+    state.benchScenarioMode = dom.benchScenarioSelect.value;
+    loadAndRenderLiveBenchmarks();
+  });
+  dom.benchLayoutSelect.addEventListener("change", () => {
+    state.benchLayoutSeed = Number(dom.benchLayoutSelect.value);
+    loadAndRenderLiveBenchmarks();
+  });
+  dom.benchQuadFilter.querySelectorAll(".seg-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.benchQuadrantFilter = btn.dataset.q;
+      dom.benchQuadFilter.querySelectorAll(".seg-btn").forEach((b) => b.classList.toggle("active", b === btn));
+      if (state.liveBenchData) renderLiveScatterAndInspector(state.liveBenchData);
+    });
+  });
+  dom.benchHeatmapMetric.querySelectorAll(".seg-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.benchHeatmapMetric = btn.dataset.hm;
+      dom.benchHeatmapMetric.querySelectorAll(".seg-btn").forEach((b) => b.classList.toggle("active", b === btn));
+      if (state.liveBenchData) renderLiveHeatmap(state.liveBenchData);
+    });
+  });
   dom.benchOutageToggle.querySelectorAll(".seg-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
       state.benchOutageType = btn.dataset.outage;
@@ -2103,7 +2171,656 @@ function renderRfCellsPanel() {
 }
 
 // ============================================================================
-// VIEW 2: Frozen Benchmark Explorer (Zero-Library Pure SVG & Pattern 5)
+// VIEW 2: LIVE DYNAMIC ANALYTICS & FROZEN BENCHMARKS (Spec Section 6)
+// ============================================================================
+function initBenchmarkControls() {
+  // Mirror layout options into benchmark layout picker
+  dom.benchLayoutSelect.innerHTML = dom.layoutSelect.innerHTML;
+  dom.benchLayoutSelect.value = String(state.benchLayoutSeed);
+
+  // Agent seed pills
+  dom.benchSeedGroup.innerHTML = "";
+  for (const s of state.meta.agent_seeds) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = `seg-btn${s === state.benchAgentSeed ? " active" : ""}`;
+    b.textContent = String(s);
+    b.addEventListener("click", () => {
+      state.benchAgentSeed = s;
+      dom.benchSeedGroup.querySelectorAll(".seg-btn").forEach((el) => el.classList.toggle("active", el === b));
+      loadAndRenderLiveBenchmarks();
+    });
+    dom.benchSeedGroup.appendChild(b);
+  }
+
+  // PPO v3 eval budget pills (6..200)
+  dom.benchPpoBudgetGroup.innerHTML = "";
+  for (const bud of state.meta.ppo_budgets) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = `seg-btn${bud === state.benchPpoBudget ? " active" : ""}`;
+    b.textContent = String(bud);
+    b.addEventListener("click", () => {
+      state.benchPpoBudget = bud;
+      dom.benchPpoBudgetGroup.querySelectorAll(".seg-btn").forEach((el) => el.classList.toggle("active", el === b));
+      loadAndRenderLiveBenchmarks();
+    });
+    dom.benchPpoBudgetGroup.appendChild(b);
+  }
+
+  // Hybrid SA eval budget pills (6..1030)
+  dom.benchHybridBudgetGroup.innerHTML = "";
+  for (const bud of state.meta.hybrid_budgets) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = `seg-btn${bud === state.benchHybridBudget ? " active" : ""}`;
+    b.textContent = String(bud);
+    b.addEventListener("click", () => {
+      state.benchHybridBudget = bud;
+      dom.benchHybridBudgetGroup.querySelectorAll(".seg-btn").forEach((el) => el.classList.toggle("active", el === b));
+      loadAndRenderLiveBenchmarks();
+    });
+    dom.benchHybridBudgetGroup.appendChild(b);
+  }
+}
+
+function refreshBenchmarkTab() {
+  const isLive = state.benchMode === "live";
+  dom.benchLiveView.classList.toggle("hidden", !isLive);
+  dom.benchFrozenView.classList.toggle("hidden", isLive);
+  dom.benchOutageToggle.classList.toggle("hidden", isLive);
+
+  if (isLive) {
+    dom.benchModeBadge.className = "status-badge badge-emerald font-mono";
+    dom.benchModeBadge.innerHTML = `<span class="status-dot"></span>Live Real-Time Engine`;
+    dom.benchSubtitle.textContent =
+      "Evaluating all 12 controllers in real time on the active layout & fault scenario (PPO up to 200 evals · Hybrid up to 1,030 evals).";
+    if (state.benchScenarioMode === "custom") {
+      state.benchLayoutSeed = state.layoutSeed;
+      dom.benchLayoutSelect.value = String(state.benchLayoutSeed);
+    }
+    loadAndRenderLiveBenchmarks();
+  } else {
+    dom.benchModeBadge.className = "status-badge badge-neutral font-mono";
+    dom.benchModeBadge.innerHTML = `<span class="status-dot"></span>v3-final · Layouts 201–203`;
+    dom.benchSubtitle.textContent =
+      "Official frozen test evaluation loaded read-only from results/tables/final_*.csv, detector_v3_val.csv, and ablation_val.csv.";
+    loadAndRenderBenchmarks();
+  }
+}
+
+async function loadAndRenderLiveBenchmarks() {
+  const seq = ++state.liveBenchSeq;
+  dom.benchLiveSkeleton.classList.remove("hidden");
+  dom.benchLiveContent.classList.add("hidden");
+
+  try {
+    const res = await fetch("/api/benchmarks/live", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        layout_seed: state.benchLayoutSeed,
+        scenario_mode: state.benchScenarioMode,
+        cell_states: state.cellStates,
+        agent_seed: state.benchAgentSeed,
+        ppo_budget: state.benchPpoBudget,
+        hybrid_budget: state.benchHybridBudget,
+        mask_source: state.maskSource,
+        noise_db: state.noiseDb,
+        ue_density_pct: state.ueDensityPct,
+      }),
+    });
+    if (!res.ok) throw new Error(`Live benchmark error (${res.status}): ${await res.text()}`);
+    const data = await res.json();
+    if (seq !== state.liveBenchSeq) return;
+    state.liveBenchData = data;
+    renderLiveBenchmarks(data);
+  } catch (err) {
+    console.error(err);
+    showToast(`Benchmark error: ${err.message}`);
+  } finally {
+    if (seq === state.liveBenchSeq) {
+      dom.benchLiveSkeleton.classList.add("hidden");
+      dom.benchLiveContent.classList.remove("hidden");
+    }
+  }
+}
+
+function jumpToLiveMap(methodRow) {
+  stopPpoPlay();
+  state.layoutSeed = state.benchLayoutSeed;
+  dom.layoutSelect.value = String(state.layoutSeed);
+  updateSplitBadge();
+
+  if (state.benchScenarioMode !== "custom") {
+    applyPresetSilent(state.benchScenarioMode);
+  }
+
+  state.agentSeed = state.benchAgentSeed;
+  dom.seedPills.querySelectorAll(".seed-pill").forEach((el) => el.classList.toggle("active", Number(el.dataset.seed) === state.agentSeed));
+
+  state.modelId = methodRow.model_id;
+  if (methodRow.model_id === "ppo_v3" && methodRow.budget_param) {
+    const idx = state.meta.ppo_budgets.indexOf(methodRow.budget_param);
+    if (idx >= 0) {
+      state.ppoBudgetIndex = idx;
+      dom.ppoSlider.value = String(idx);
+      syncPpoSliderUI();
+    }
+  } else if (methodRow.model_id === "hybrid" && methodRow.budget_param) {
+    const idx = state.meta.hybrid_budgets.indexOf(methodRow.budget_param);
+    if (idx >= 0) {
+      state.hybridBudgetIndex = idx;
+      dom.hybridSlider.value = String(idx);
+      syncHybridSliderUI();
+    }
+  }
+  state.ppoStep = null;
+  syncModelControls();
+
+  // Switch back to Live NOC tab
+  state.activeTab = "noc";
+  dom.wsPillBtns.forEach((b) => {
+    const act = b.dataset.tab === "noc";
+    b.classList.toggle("stakent-pill-active", act);
+    b.setAttribute("aria-selected", String(act));
+  });
+  dom.viewNoc.classList.remove("hidden");
+  dom.viewBenchmarks.classList.add("hidden");
+  dom.layoutPickerWrap.classList.remove("hidden");
+  runActiveMode();
+  showToast(`Loaded ${methodRow.label} on Live NOC map`);
+}
+
+function applyPresetSilent(mode) {
+  const arr = Array(9).fill("healthy");
+  if (mode === "single_cell" || mode === "all_cells") arr[1] = "failed";
+  else if (mode === "full_site" || mode === "all_sites") { arr[3] = "failed"; arr[4] = "failed"; arr[5] = "failed"; }
+  else if (mode === "double_cell") { arr[1] = "failed"; arr[7] = "failed"; }
+  else if (mode === "partial") arr[1] = "partial";
+  state.cellStates = arr;
+  state.preset = mode === "all_cells" ? "single_cell" : mode === "all_sites" ? "full_site" : mode;
+  dom.faultPresets.querySelectorAll(".preset-btn").forEach((b) => b.classList.toggle("active", b.dataset.preset === state.preset));
+  syncCellMatrix();
+}
+
+function renderLiveBenchmarks(D) {
+  dom.benchLiveMs.textContent = `${D.compute_ms.toFixed(1)} ms · ${D.scenario_label}`;
+  if (!D.methods.some((m) => m.id === state.benchSelectedMethodId)) {
+    state.benchSelectedMethodId = D.methods[D.methods.length - 1]?.id || "no_action";
+  }
+  renderLiveKpiRow(D);
+  renderLiveScatterAndInspector(D);
+  renderLiveWaterfall(D);
+  renderLiveBudgetAndGoal(D);
+  renderLiveHeatmap(D);
+  renderLiveLeaderboard(D);
+}
+
+// Pattern 1: 4-Column Executive Bento KPI Row
+function renderLiveKpiRow(D) {
+  const best = [...D.methods].sort((a, b) => a.qos_outage_pct - b.qos_outage_pct || b.mean_sinr_db - a.mean_sinr_db)[0];
+  const ppoActive = D.methods.find((m) => m.id === `ppo_v3_${D.ppo_budget}`) || D.methods.find((m) => m.model_id === "ppo_v3");
+  const hybActive = D.methods.find((m) => m.id === `hybrid_${D.hybrid_budget}`) || D.methods.find((m) => m.model_id === "hybrid");
+  const peakTp = [...D.methods].sort((a, b) => b.throughput_mbps - a.throughput_mbps)[0];
+  const noActQos = D.no_action_ref.qos_outage_pct;
+
+  dom.benchKpiRow.innerHTML = `
+    <article class="hero-card-emerald keep-white kpi-bento animate-fade-up" style="animation-delay:0ms">
+      <div class="hero-orb" aria-hidden="true"></div>
+      <div class="kpi-top">
+        <span class="kpi-title-hero">Best Live QoS Outage</span>
+        <span class="hero-icon-box font-mono">${best.n_evaluations}</span>
+      </div>
+      <div class="kpi-hero-num font-mono">${best.qos_outage_pct.toFixed(2)}%</div>
+      <div class="kpi-hero-foot">
+        <span class="hero-delta-pill font-mono">−${best.qos_gain_pp.toFixed(1)} pt</span>
+        <span class="hero-sub font-mono">${best.label} · Base ${noActQos.toFixed(1)}%</span>
+      </div>
+    </article>
+
+    <article class="card kpi-bento animate-fade-up" style="animation-delay:60ms">
+      <div class="kpi-top">
+        <span class="kpi-title">PPO v3 @ ${ppoActive ? ppoActive.n_evaluations : D.ppo_budget} Evals</span>
+        <span class="bento-corner-icon font-mono">RL</span>
+      </div>
+      <div class="kpi-num font-mono">${ppoActive ? ppoActive.qos_outage_pct.toFixed(2) : "--"}%</div>
+      <div class="kpi-foot">
+        <span class="delta-chip ${ppoActive && ppoActive.qos_gain_pp >= 0 ? "delta-good" : "delta-bad"} font-mono">−${ppoActive ? ppoActive.qos_gain_pp.toFixed(1) : "0"} pt</span>
+        <span class="kpi-hint font-mono">SINR <strong>${ppoActive ? ppoActive.mean_sinr_db.toFixed(1) : "--"} dB</strong></span>
+      </div>
+    </article>
+
+    <article class="card kpi-bento animate-fade-up" style="animation-delay:120ms">
+      <div class="kpi-top">
+        <span class="kpi-title">Hybrid @ ${hybActive ? hybActive.n_evaluations : D.hybrid_budget} Evals</span>
+        <span class="bento-corner-icon font-mono">HYB</span>
+      </div>
+      <div class="kpi-num font-mono">${hybActive ? hybActive.qos_outage_pct.toFixed(2) : "--"}%</div>
+      <div class="kpi-foot">
+        <span class="delta-chip ${hybActive && hybActive.qos_gain_pp >= 0 ? "delta-good" : "delta-bad"} font-mono">−${hybActive ? hybActive.qos_gain_pp.toFixed(1) : "0"} pt</span>
+        <span class="kpi-hint font-mono">P05 <strong>${hybActive ? hybActive.p05_sinr_db.toFixed(1) : "--"} dB</strong></span>
+      </div>
+    </article>
+
+    <article class="card kpi-bento animate-fade-up" style="animation-delay:180ms">
+      <div class="kpi-top">
+        <span class="kpi-title">Peak Network Throughput</span>
+        <span class="bento-corner-icon font-mono">TP</span>
+      </div>
+      <div class="kpi-num font-mono">${peakTp.throughput_mbps.toFixed(1)} <span style="font-size:0.9rem">Mbps</span></div>
+      <div class="kpi-foot">
+        <span class="delta-chip delta-good font-mono">+${(peakTp.throughput_mbps - D.no_action_ref.throughput_mbps).toFixed(1)} Mbps</span>
+        <span class="kpi-hint font-mono">${peakTp.label.split(" (")[0]}</span>
+      </div>
+    </article>
+  `;
+}
+
+// Pattern 6: 2x2 Interactive SVG Scatter / Quadrant Matrix
+function renderLiveScatterAndInspector(D) {
+  const pad = { top: 34, right: 28, bottom: 44, left: 60 };
+  const W = 680;
+  const H = 370;
+  const plotW = W - pad.left - pad.right;
+  const plotH = H - pad.top - pad.bottom;
+
+  const methods = D.methods;
+  const minLogX = Math.log10(0.8);
+  const maxLogX = Math.log10(3200);
+  const cutLogX = Math.log10(150); // <=150 evals = Fast/Low-Eval side; >150 = Heavy Opt
+
+  const gains = methods.map((m) => m.qos_gain_pp);
+  const minY = Math.min(-2, Math.floor(Math.min(...gains) - 2));
+  const maxY = Math.max(10, Math.ceil(Math.max(...gains) + 3));
+  const cutY = Math.max(2, (maxY + Math.max(0, minY)) * 0.45);
+  const maxTp = Math.max(1, ...methods.map((m) => m.throughput_mbps));
+
+  const xPos = (ev) => pad.left + ((Math.log10(Math.max(1, ev)) - minLogX) / (maxLogX - minLogX)) * plotW;
+  const yPos = (g) => pad.top + (1 - (g - minY) / Math.max(1e-6, maxY - minY)) * plotH;
+  const cutX = pad.left + ((cutLogX - minLogX) / (maxLogX - minLogX)) * plotW;
+  const cutYpx = yPos(cutY);
+
+  const classifyQuad = (m) => {
+    const fast = m.n_evaluations <= 150;
+    const highGain = m.qos_gain_pp >= cutY;
+    if (fast && highGain) return "q_fast_win";
+    if (!fast && highGain) return "q_heavy";
+    return "q_weak";
+  };
+
+  const quadColors = {
+    q_fast_win: "var(--color-emerald-400)",
+    q_heavy: "var(--color-violet-400)",
+    q_weak: "var(--color-rose-400)",
+  };
+
+  const filtered = state.benchQuadrantFilter === "all" ? methods : methods.filter((m) => classifyQuad(m) === state.benchQuadrantFilter);
+
+  let svg = `<svg class="bench-svg" viewBox="0 0 ${W} ${H}">`;
+  // 4 Translucent Quadrant Rectangles (Spec Pattern 6)
+  svg += `<rect x="${pad.left}" y="${pad.top}" width="${(cutX - pad.left).toFixed(1)}" height="${(cutYpx - pad.top).toFixed(1)}" fill="rgba(16, 185, 129, 0.09)" />`;
+  svg += `<rect x="${cutX.toFixed(1)}" y="${pad.top}" width="${(pad.left + plotW - cutX).toFixed(1)}" height="${(cutYpx - pad.top).toFixed(1)}" fill="rgba(139, 92, 246, 0.08)" />`;
+  svg += `<rect x="${pad.left}" y="${cutYpx.toFixed(1)}" width="${(cutX - pad.left).toFixed(1)}" height="${(pad.top + plotH - cutYpx).toFixed(1)}" fill="rgba(244, 63, 94, 0.06)" />`;
+  svg += `<rect x="${cutX.toFixed(1)}" y="${cutYpx.toFixed(1)}" width="${(pad.left + plotW - cutX).toFixed(1)}" height="${(pad.top + plotH - cutYpx).toFixed(1)}" fill="rgba(245, 158, 11, 0.07)" />`;
+
+  // Dashed Cutoff Crosshairs
+  svg += `<line x1="${cutX.toFixed(1)}" y1="${pad.top}" x2="${cutX.toFixed(1)}" y2="${pad.top + plotH}" stroke="#34d399" stroke-opacity="0.45" stroke-width="1.5" stroke-dasharray="5 4" />`;
+  svg += `<line x1="${pad.left}" y1="${cutYpx.toFixed(1)}" x2="${pad.left + plotW}" y2="${cutYpx.toFixed(1)}" stroke="#34d399" stroke-opacity="0.45" stroke-width="1.5" stroke-dasharray="5 4" />`;
+
+  // Quadrant Corner Labels
+  svg += `<text x="${pad.left + 8}" y="${pad.top + 16}" fill="var(--color-emerald-400)" font-size="10" font-weight="700" letter-spacing="0.06em">FAST RL SWEET SPOT (≤150 EV)</text>`;
+  svg += `<text x="${pad.left + plotW - 8}" y="${pad.top + 16}" text-anchor="end" fill="var(--color-violet-400)" font-size="10" font-weight="700" letter-spacing="0.06em">HIGH-BUDGET OPTIMIZATION</text>`;
+  svg += `<text x="${pad.left + 8}" y="${pad.top + plotH - 8}" fill="var(--color-rose-400)" font-size="10" font-weight="700" letter-spacing="0.06em">LOW RECOVERY</text>`;
+  svg += `<text x="${pad.left + plotW - 8}" y="${pad.top + plotH - 8}" text-anchor="end" fill="var(--color-amber-400)" font-size="10" font-weight="700" letter-spacing="0.06em">HIGH COST / LOW GAIN</text>`;
+
+  // Axes ticks
+  for (const ev of [1, 6, 26, 100, 500, 2000]) {
+    const x = xPos(ev);
+    svg += `<text x="${x.toFixed(1)}" y="${pad.top + plotH + 16}" text-anchor="middle" fill="var(--color-slate-500)" font-family="var(--font-mono)" font-size="10">${ev}</text>`;
+  }
+  svg += `<text x="${pad.left + plotW / 2}" y="${H - 8}" text-anchor="middle" fill="var(--color-slate-400)" font-size="10.5">Network Evaluations (log scale, left = faster)</text>`;
+
+  const yStep = Math.max(5, Math.ceil((maxY - minY) / 4 / 5) * 5);
+  for (let yv = Math.ceil(minY / 5) * 5; yv <= maxY; yv += yStep) {
+    const y = yPos(yv);
+    svg += `<text x="${pad.left - 8}" y="${y.toFixed(1)}" text-anchor="end" dominant-baseline="central" fill="var(--color-slate-500)" font-family="var(--font-mono)" font-size="10">${yv > 0 ? `+${yv}` : yv}</text>`;
+  }
+  svg += `<text x="16" y="${pad.top + plotH / 2}" text-anchor="middle" transform="rotate(-90 16 ${pad.top + plotH / 2})" fill="var(--color-slate-400)" font-size="10.5">QoS Recovery (pp)</text>`;
+
+  // Bubbles with sqrt scaling & smart label collision flip
+  for (const m of filtered) {
+    const cx = xPos(m.n_evaluations);
+    const cy = yPos(m.qos_gain_pp);
+    const r = 7 + Math.sqrt(Math.max(0, m.throughput_mbps) / maxTp) * 14;
+    const col = quadColors[classifyQuad(m)];
+    const isSel = m.id === state.benchSelectedMethodId;
+    const flipLeft = cx > pad.left + plotW * 0.7;
+    const lblX = flipLeft ? cx - r - 6 : cx + r + 6;
+    const anchor = flipLeft ? "end" : "start";
+    const shortLbl = m.label.replace("Simulated Annealing", "SA").replace("Random Search", "Random").replace("Greedy Tilt Search", "Greedy");
+
+    svg += `<g class="scatter-pt" data-mid="${m.id}" style="cursor:pointer">`;
+    if (isSel) {
+      svg += `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${(r + 5).toFixed(1)}" fill="${col}" fill-opacity="0.22" stroke="${col}" stroke-width="1.5" />`;
+    }
+    svg += `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${r.toFixed(1)}" fill="${col}" fill-opacity="0.82" stroke="var(--app-surface)" stroke-width="1.5" />`;
+    svg += `<text x="${lblX.toFixed(1)}" y="${(cy + 3).toFixed(1)}" text-anchor="${anchor}" fill="var(--color-slate-200)" font-size="10" font-weight="${isSel ? "700" : "600"}">${shortLbl}</text>`;
+    svg += `</g>`;
+  }
+  svg += `</svg>`;
+  dom.benchScatterWrap.innerHTML = svg;
+
+  dom.benchScatterWrap.querySelectorAll(".scatter-pt").forEach((g) => {
+    const selectThis = () => {
+      state.benchSelectedMethodId = g.dataset.mid;
+      renderLiveScatterAndInspector(D);
+    };
+    g.addEventListener("click", selectThis);
+    g.addEventListener("mouseenter", selectThis);
+  });
+
+  // Render Right Inspector
+  const sel = methods.find((m) => m.id === state.benchSelectedMethodId) || methods[0];
+  const quad = classifyQuad(sel);
+  const verdict =
+    quad === "q_fast_win"
+      ? `Strong recovery (+${sel.qos_gain_pp.toFixed(1)} pp) in only ${sel.n_evaluations} evaluations — ideal for real-time closed-loop SON.`
+      : quad === "q_heavy"
+        ? `High optimality (+${sel.qos_gain_pp.toFixed(1)} pp) using ${sel.n_evaluations.toLocaleString()} evaluations (${sel.compute_ms.toFixed(0)} ms CPU).`
+        : `Low QoS recovery (+${sel.qos_gain_pp.toFixed(1)} pp) on this scenario — compare against PPO v3 or Hybrid.`;
+
+  dom.benchScatterInspector.innerHTML = `
+    <div class="qi-head">
+      <div>
+        <div class="micro-kicker">${sel.group}</div>
+        <div class="qi-title">${sel.label}</div>
+      </div>
+      <span class="status-badge ${quad === "q_fast_win" ? "badge-emerald" : quad === "q_heavy" ? "badge-sky" : "badge-amber"} font-mono">${sel.n_evaluations} ev</span>
+    </div>
+    <div class="qi-grid">
+      <div class="qi-tile"><div class="qi-lbl">QoS Outage</div><div class="qi-val font-mono">${sel.qos_outage_pct.toFixed(2)}%</div></div>
+      <div class="qi-tile"><div class="qi-lbl">Recovery Gain</div><div class="qi-val font-mono" style="color:var(--color-emerald-400)">${sel.qos_gain_pp >= 0 ? "+" : ""}${sel.qos_gain_pp.toFixed(2)} pp</div></div>
+      <div class="qi-tile"><div class="qi-lbl">Mean / P05 SINR</div><div class="qi-val font-mono">${sel.mean_sinr_db.toFixed(1)} / ${sel.p05_sinr_db.toFixed(1)} dB</div></div>
+      <div class="qi-tile"><div class="qi-lbl">Throughput</div><div class="qi-val font-mono">${sel.throughput_mbps.toFixed(1)} Mbps</div></div>
+    </div>
+    <div class="qi-callout">${verdict}</div>
+    <button type="button" id="btn-qi-open-map" class="btn-primary">Load on Live Map →</button>
+  `;
+  document.getElementById("btn-qi-open-map").addEventListener("click", () => jumpToLiveMap(sel));
+}
+
+// Pattern 8 (Left 7-col): Multi-Stage QoS Recovery Waterfall
+function renderLiveWaterfall(D) {
+  const maxQ = Math.max(40, ...D.waterfall.map((w) => w.qos));
+  const netSaved = D.no_action_ref.qos_outage_pct - D.waterfall[D.waterfall.length - 1].qos;
+  dom.wfSummaryBadge.textContent = `Outage ${D.no_action_ref.qos_outage_pct.toFixed(1)}% → ${D.waterfall[D.waterfall.length - 1].qos.toFixed(1)}%`;
+
+  let html = "";
+  for (const row of D.waterfall) {
+    const pct = Math.max(3, Math.min(100, (row.qos / maxQ) * 100));
+    const fillCol =
+      row.kind === "base" ? "var(--color-slate-400)"
+      : row.kind === "loss" ? "var(--color-rose-500)"
+      : row.kind === "subtotal" ? "var(--color-brand-500)"
+      : "var(--color-emerald-500)";
+    const dStr = row.kind === "base" ? "Baseline" : `${row.delta > 0 ? "+" : ""}${row.delta.toFixed(2)} pp`;
+    const dCol = row.delta < 0 ? "var(--color-emerald-400)" : row.delta > 0 ? "var(--color-rose-400)" : "var(--color-slate-400)";
+
+    html += `
+      <div class="wf-row${row.kind === "subtotal" ? " wf-subtotal" : ""}">
+        <div class="wf-top">
+          <div>
+            <div class="wf-title">${row.stage}</div>
+            <div class="wf-sub">${row.sub}</div>
+          </div>
+          <div class="wf-nums font-mono">
+            <span style="color:${dCol}">${dStr}</span> · <span>${row.qos.toFixed(2)}%</span>
+          </div>
+        </div>
+        <div class="wf-track">
+          <div class="wf-fill" style="width:${pct.toFixed(1)}%;background:${fillCol}"></div>
+        </div>
+      </div>
+    `;
+  }
+  html += `
+    <div class="wf-banner">
+      <span>Max Classical Recovery vs. Unhealed Outage</span>
+      <span class="font-mono">−${Math.max(0, netSaved).toFixed(2)} pp QoS Outage</span>
+    </div>
+  `;
+  dom.benchWaterfall.innerHTML = html;
+}
+
+// Pattern 8 (Right 5-col): Live Log-Scale Budget Curve + Goal-vs-Actual Vertical Bar Strip
+function renderLiveBudgetAndGoal(D) {
+  const cw = 460;
+  const ch = 225;
+  const mL = 42; const mR = 14; const mT = 22; const mB = 38;
+  const logMin = Math.log10(4);
+  const logMax = Math.log10(2600);
+  const maxQ = Math.max(40, D.no_action_ref.qos_outage_pct + 4);
+  const sx = (b) => mL + ((Math.log10(b) - logMin) / (logMax - logMin)) * (cw - mL - mR);
+  const sy = (q) => mT + (1 - Math.max(0, Math.min(maxQ, q)) / maxQ) * (ch - mT - mB);
+
+  const saRow = D.methods.find((m) => m.id === "simulated_annealing");
+  const rsRow = D.methods.find((m) => m.id === "random_search");
+
+  let svg = `<svg class="bench-svg" viewBox="0 0 ${cw} ${ch}">`;
+  for (let q = 0; q <= maxQ; q += 10) {
+    svg += `<line x1="${mL}" y1="${sy(q)}" x2="${cw - mR}" y2="${sy(q)}" stroke="var(--app-border)" />`;
+    svg += `<text x="${mL - 5}" y="${sy(q) + 3}" text-anchor="end" fill="var(--color-slate-500)" font-family="var(--font-mono)" font-size="9.5">${q}%</text>`;
+  }
+  for (const b of [6, 26, 51, 100, 206, 506, 1030, 2000]) {
+    svg += `<line x1="${sx(b)}" y1="${mT}" x2="${sx(b)}" y2="${ch - mB}" stroke="var(--app-border)" />`;
+    svg += `<text x="${sx(b)}" y="${ch - mB + 13}" text-anchor="middle" fill="var(--color-slate-500)" font-family="var(--font-mono)" font-size="8.5">${b}</text>`;
+  }
+  svg += `<text x="${(mL + cw - mR) / 2}" y="${ch - 5}" text-anchor="middle" fill="var(--color-slate-400)" font-size="10">Live Budget Curve (Evals, log)</text>`;
+
+  // Reference dashed horizontal lines for SA-2000 & Random-2000
+  if (rsRow) {
+    svg += `<line x1="${mL}" y1="${sy(rsRow.qos_outage_pct)}" x2="${cw - mR}" y2="${sy(rsRow.qos_outage_pct)}" stroke="var(--color-sky-400)" stroke-dasharray="4 3" stroke-opacity="0.7" />`;
+  }
+  if (saRow) {
+    svg += `<line x1="${mL}" y1="${sy(saRow.qos_outage_pct)}" x2="${cw - mR}" y2="${sy(saRow.qos_outage_pct)}" stroke="var(--color-violet-400)" stroke-dasharray="4 3" stroke-opacity="0.85" />`;
+  }
+
+  // Live PPO v3 (6..200)
+  if (D.ppo_curve.length) {
+    const poly = D.ppo_curve.map((p) => `${sx(p.budget).toFixed(1)},${sy(p.qos_outage_pct).toFixed(1)}`).join(" ");
+    svg += `<polyline points="${poly}" fill="none" stroke="var(--color-sky-400)" stroke-width="2.4" />`;
+    for (const p of D.ppo_curve) {
+      svg += `<circle cx="${sx(p.budget).toFixed(1)}" cy="${sy(p.qos_outage_pct).toFixed(1)}" r="${p.budget === D.ppo_budget ? 5 : 3.2}" fill="var(--color-sky-400)" stroke="var(--app-surface)" stroke-width="1.2"><title>PPO v3 @ ${p.budget} ev: ${p.qos_outage_pct.toFixed(2)}%</title></circle>`;
+    }
+  }
+  // Live Hybrid (6..1030)
+  if (D.hybrid_curve.length) {
+    const poly = D.hybrid_curve.map((p) => `${sx(p.budget).toFixed(1)},${sy(p.qos_outage_pct).toFixed(1)}`).join(" ");
+    svg += `<polyline points="${poly}" fill="none" stroke="var(--color-emerald-400)" stroke-width="2.6" />`;
+    for (const p of D.hybrid_curve) {
+      svg += `<circle cx="${sx(p.budget).toFixed(1)}" cy="${sy(p.qos_outage_pct).toFixed(1)}" r="${p.budget === D.hybrid_budget ? 5 : 3.2}" fill="var(--color-emerald-400)" stroke="var(--app-surface)" stroke-width="1.2"><title>Hybrid @ ${p.budget} ev: ${p.qos_outage_pct.toFixed(2)}%</title></circle>`;
+    }
+  }
+  svg += `<rect x="${mL}" y="4" width="8" height="8" rx="2" fill="var(--color-sky-400)" /><text x="${mL + 11}" y="11" fill="var(--color-slate-300)" font-size="9.5" font-weight="600">PPO v3 (6→200)</text>`;
+  svg += `<rect x="${mL + 108}" y="4" width="8" height="8" rx="2" fill="var(--color-emerald-400)" /><text x="${mL + 119}" y="11" fill="var(--color-slate-300)" font-size="9.5" font-weight="600">Hybrid (6→1030)</text>`;
+  svg += `<rect x="${mL + 225}" y="4" width="8" height="8" rx="2" fill="var(--color-violet-400)" /><text x="${mL + 236}" y="11" fill="var(--color-slate-300)" font-size="9.5" font-weight="600">SA-2000</text>`;
+  svg += `</svg>`;
+  dom.benchLiveBudgetSvg.innerHTML = svg;
+
+  // Goal vs Actual Vertical Bar Strip (Pattern 8 right panel)
+  const targetQos = saRow ? saRow.qos_outage_pct : 10;
+  const barModels = D.methods.filter((m) => m.id !== "no_action" && m.id !== "max_power").slice(0, 8);
+  const maxBarQ = Math.max(35, ...barModels.map((m) => m.qos_outage_pct));
+  const targetBottomPct = Math.min(92, Math.max(8, (targetQos / maxBarQ) * 100));
+
+  dom.benchGoalBars.innerHTML = `
+    <div class="inset-head" style="margin-bottom:0">
+      <span class="sb-mini-label">QoS Outage vs. SA-2000 Target (Lower = Better)</span>
+      <span class="font-mono micro-muted">Target ${targetQos.toFixed(1)}%</span>
+    </div>
+    <div class="goal-bars-strip">
+      <div class="goal-ref-line" style="bottom:${targetBottomPct.toFixed(1)}%">
+        <span class="goal-ref-tag">SA-2000 (${targetQos.toFixed(1)}%)</span>
+      </div>
+      ${barModels
+        .map((m) => {
+          const hPct = Math.max(8, Math.min(100, (m.qos_outage_pct / maxBarQ) * 100));
+          const met = m.qos_outage_pct <= targetQos + 0.5;
+          const col = met ? "var(--color-emerald-500)" : "var(--color-brand-500)";
+          const tag = m.id === "simulated_annealing" ? "SA2k" : m.id === "random_search" ? "RS2k" : m.id === "greedy_tilt" ? "Grdy" : m.id.replace("ppo_v", "P").replace("sac_v3", "SAC").replace("hybrid_", "H").replace("_", "");
+          return `
+            <div class="goal-bar-col" title="${m.label}: ${m.qos_outage_pct.toFixed(2)}% QoS outage">
+              <div class="goal-bar-rect" style="height:${hPct.toFixed(1)}%;background:${col}"></div>
+              <span class="goal-bar-lbl">${tag}</span>
+            </div>`;
+        })
+        .join("")}
+    </div>
+  `;
+}
+
+// Pattern 7: 9-Cell x All Controllers Intensity Heatmap Matrix
+function renderLiveHeatmap(D) {
+  const methods = D.methods;
+  const metric = state.benchHeatmapMetric; // qos | sinr | load
+  const cols = methods.length;
+  dom.benchHeatmapWrap.innerHTML = "";
+
+  const grid = document.createElement("div");
+  grid.className = "hm-grid";
+  grid.style.gridTemplateColumns = `68px repeat(${cols}, minmax(54px, 1fr))`;
+
+  // Header row
+  const corner = document.createElement("div");
+  corner.className = "hm-col-head";
+  corner.textContent = "Cell";
+  grid.appendChild(corner);
+  for (const m of methods) {
+    const h = document.createElement("div");
+    h.className = "hm-col-head";
+    h.title = m.label;
+    h.textContent = m.label.replace("Simulated Annealing", "SA").replace("Random Search", "Rand").replace("Greedy Tilt Search", "Greedy").replace("Max Power (48 dBm)", "MaxP").replace("Hybrid PPO+SA", "Hyb");
+    grid.appendChild(h);
+  }
+
+  const getVal = (m, cellIdx) =>
+    metric === "qos" ? m.cell_qos_ratios[cellIdx] : metric === "sinr" ? m.cell_mean_sinr_db[cellIdx] : m.cell_loads[cellIdx];
+
+  const bucketStyle = (val) => {
+    if (metric === "qos") {
+      // Lower QoS outage % is better (emerald), higher is worse (rose)
+      if (val <= 5) return "background:rgba(34,197,94,0.22);color:var(--color-emerald-400)";
+      if (val <= 15) return "background:rgba(59,130,246,0.2);color:var(--color-sky-400)";
+      if (val <= 30) return "background:rgba(234,179,8,0.2);color:var(--color-amber-400)";
+      if (val <= 50) return "background:rgba(239,68,68,0.24);color:var(--color-rose-400)";
+      return "background:rgba(239,68,68,0.42);color:var(--color-rose-300)";
+    }
+    if (metric === "sinr") {
+      if (val >= 14) return "background:rgba(34,197,94,0.26);color:var(--color-emerald-400)";
+      if (val >= 8) return "background:rgba(59,130,246,0.2);color:var(--color-sky-400)";
+      if (val >= 3) return "background:rgba(234,179,8,0.2);color:var(--color-amber-400)";
+      return "background:rgba(239,68,68,0.28);color:var(--color-rose-400)";
+    }
+    // Load (UE count)
+    if (val <= 0.1) return "background:var(--app-surface-elevated);color:var(--color-slate-500)";
+    if (val <= 6) return "background:rgba(59,130,246,0.16);color:var(--color-sky-400)";
+    if (val <= 12) return "background:rgba(16,185,129,0.22);color:var(--color-emerald-400)";
+    return "background:rgba(234,179,8,0.24);color:var(--color-amber-400)";
+  };
+
+  for (let c = 0; c < 9; c++) {
+    const lbl = document.createElement("div");
+    lbl.className = "hm-row-lbl";
+    lbl.textContent = `S${Math.floor(c / 3)}·C${c % 3}`;
+    grid.appendChild(lbl);
+
+    for (const m of methods) {
+      const val = getVal(m, c);
+      const tile = document.createElement("div");
+      tile.className = "hm-cell";
+      tile.style.cssText = bucketStyle(val);
+      tile.textContent = metric === "qos" ? `${val.toFixed(0)}%` : metric === "sinr" ? `${val.toFixed(1)}` : `${val.toFixed(0)}`;
+      tile.addEventListener("mouseenter", () => {
+        dom.benchHeatmapInspector.innerHTML = `
+          <div><strong>${state.meta.cell_names[c]}</strong> under <strong>${m.label}</strong>:
+            <span class="font-mono">QoS Outage <strong>${m.cell_qos_ratios[c].toFixed(1)}%</strong> · Mean SINR <strong>${m.cell_mean_sinr_db[c].toFixed(1)} dB</strong> · Load <strong>${m.cell_loads[c]} UEs</strong></span>
+          </div>
+          <div class="hm-legend"><span>Worst</span><span class="hm-swatch" style="background:rgba(239,68,68,0.42)"></span><span class="hm-swatch" style="background:rgba(234,179,8,0.22)"></span><span class="hm-swatch" style="background:rgba(59,130,246,0.22)"></span><span class="hm-swatch" style="background:rgba(34,197,94,0.26)"></span><span>Best</span></div>
+        `;
+      });
+      grid.appendChild(tile);
+    }
+  }
+  dom.benchHeatmapWrap.appendChild(grid);
+
+  dom.benchHeatmapInspector.innerHTML = `
+    <span class="micro-muted">Hover any cell tile above to inspect per-sector QoS %, SINR, and UE load.</span>
+    <div class="hm-legend"><span>Worst</span><span class="hm-swatch" style="background:rgba(239,68,68,0.42)"></span><span class="hm-swatch" style="background:rgba(234,179,8,0.22)"></span><span class="hm-swatch" style="background:rgba(59,130,246,0.22)"></span><span class="hm-swatch" style="background:rgba(34,197,94,0.26)"></span><span>Best</span></div>
+  `;
+
+  // 4 Footer Insight Cards (Pattern 7)
+  const bestQos = [...methods].sort((a, b) => a.qos_outage_pct - b.qos_outage_pct)[0];
+  const fastRl = [...methods.filter((m) => m.model_id.startsWith("ppo") || m.model_id === "sac_v3")].sort((a, b) => a.qos_outage_pct - b.qos_outage_pct)[0] || bestQos;
+  const bestSinr = [...methods].sort((a, b) => b.mean_sinr_db - a.mean_sinr_db)[0];
+  const bestP05 = [...methods].sort((a, b) => b.p05_sinr_db - a.p05_sinr_db)[0];
+
+  dom.benchHeatmapInsights.innerHTML = `
+    <div class="hm-insight-card"><div class="qi-lbl">Lowest QoS Outage</div><div class="qi-val font-mono">${bestQos.qos_outage_pct.toFixed(2)}%</div><div class="micro-muted">${bestQos.label}</div></div>
+    <div class="hm-insight-card"><div class="qi-lbl">Best Pure RL Policy</div><div class="qi-val font-mono">${fastRl.qos_outage_pct.toFixed(2)}%</div><div class="micro-muted">${fastRl.label} (${fastRl.n_evaluations} ev)</div></div>
+    <div class="hm-insight-card"><div class="qi-lbl">Highest Mean SINR</div><div class="qi-val font-mono">${bestSinr.mean_sinr_db.toFixed(2)} dB</div><div class="micro-muted">${bestSinr.label}</div></div>
+    <div class="hm-insight-card"><div class="qi-lbl">Best Edge (5th-Pctl) SINR</div><div class="qi-val font-mono">${bestP05.p05_sinr_db.toFixed(2)} dB</div><div class="micro-muted">${bestP05.label}</div></div>
+  `;
+}
+
+// Pattern 5 + Section 7.2 Live Leaderboard Table
+function renderLiveLeaderboard(D) {
+  const sorted = [...D.methods].sort((a, b) => a.qos_outage_pct - b.qos_outage_pct || b.mean_sinr_db - a.mean_sinr_db);
+  dom.benchLiveTable.innerHTML = `
+    <table class="bench-table">
+      <thead>
+        <tr>
+          <th>Controller</th>
+          <th>Group</th>
+          <th>Evals</th>
+          <th>QoS Outage</th>
+          <th>Recovery</th>
+          <th>Mean SINR</th>
+          <th>P05 SINR</th>
+          <th>Throughput</th>
+          <th>Map Action</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${sorted
+          .map(
+            (m) => `
+          <tr>
+            <td><strong>${m.label}</strong></td>
+            <td><span class="status-badge badge-neutral">${m.group}</span></td>
+            <td>${m.n_evaluations.toLocaleString()}</td>
+            <td><strong>${m.qos_outage_pct.toFixed(2)}%</strong></td>
+            <td style="color:${m.qos_gain_pp >= 0 ? "var(--color-emerald-400)" : "var(--color-rose-400)"};font-weight:700">${m.qos_gain_pp >= 0 ? "+" : ""}${m.qos_gain_pp.toFixed(2)} pp</td>
+            <td>${m.mean_sinr_db.toFixed(2)} dB</td>
+            <td>${m.p05_sinr_db.toFixed(2)} dB</td>
+            <td>${m.throughput_mbps.toFixed(1)} Mbps</td>
+            <td><button type="button" class="btn-secondary btn-2xs lb-open-btn" data-mid="${m.id}">Open Map →</button></td>
+          </tr>`
+          )
+          .join("")}
+      </tbody>
+    </table>
+  `;
+  dom.benchLiveTable.querySelectorAll(".lb-open-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const m = D.methods.find((row) => row.id === btn.dataset.mid);
+      if (m) jumpToLiveMap(m);
+    });
+  });
+}
+
+// ============================================================================
+// Frozen Benchmarks Sub-View (v3-final)
 // ============================================================================
 async function loadAndRenderBenchmarks() {
   if (!state.benchmarks) {

@@ -56,6 +56,16 @@ from son.kpi import compute_kpis, mix_gain_bank
 
 CellFaultState = Literal["healthy", "failed", "partial"]
 MaskSource = Literal["oracle", "detector_v3"]
+ScenarioMode = Literal[
+    "custom",
+    "healthy",
+    "single_cell",
+    "full_site",
+    "double_cell",
+    "partial",
+    "all_sites",
+    "all_cells",
+]
 ModelName = Literal[
     "no_action",
     "manual",
@@ -1367,3 +1377,467 @@ class SonGuiEngine:
         with self._lock:
             self._benchmarks_cache = payload
         return payload
+
+    # ------------------------------------------------------------------
+    # Live Dynamic Benchmarks (runs all controllers in real time, cached)
+    # ------------------------------------------------------------------
+    def _resolve_benchmark_scenarios(
+        self,
+        scenario_mode: ScenarioMode,
+        custom_cell_states: list[str] | None,
+    ) -> tuple[str, list[list[str]]]:
+        if scenario_mode == "custom":
+            states = list(custom_cell_states) if custom_cell_states else ["healthy"] * NUM_CELLS
+            if len(states) != NUM_CELLS:
+                raise ValueError(f"Expected {NUM_CELLS} cell states, got {len(states)}")
+            faults = [CELL_NAMES[i] for i, s in enumerate(states) if s != "healthy"]
+            label = (
+                "Custom: Healthy Baseline"
+                if not faults
+                else f"Custom: {', '.join(f.replace('Site', 'S').replace('_Sec', '·C') for f in faults[:3])}"
+                + (f" (+{len(faults) - 3})" if len(faults) > 3 else "")
+            )
+            return label, [states]
+
+        if scenario_mode == "healthy":
+            return "Healthy Network (All 9 Cells OK)", [["healthy"] * NUM_CELLS]
+
+        if scenario_mode == "single_cell":
+            arr = ["healthy"] * NUM_CELLS
+            arr[1] = "failed"
+            return "Single-Cell Outage (Site0_Sec1)", [arr]
+
+        if scenario_mode == "full_site":
+            arr = ["healthy"] * NUM_CELLS
+            arr[3] = arr[4] = arr[5] = "failed"
+            return "Full-Site Outage (Site1)", [arr]
+
+        if scenario_mode == "double_cell":
+            arr = ["healthy"] * NUM_CELLS
+            arr[1] = arr[7] = "failed"
+            return "Double-Cell Outage (Site0_Sec1 + Site2_Sec1)", [arr]
+
+        if scenario_mode == "partial":
+            arr = ["healthy"] * NUM_CELLS
+            arr[1] = "partial"
+            return "Partial Degradation (Site0_Sec1 −20 dB)", [arr]
+
+        if scenario_mode == "all_sites":
+            scens: list[list[str]] = []
+            for s_idx in range(len(SITES)):
+                arr = ["healthy"] * NUM_CELLS
+                for sec in range(SECTORS_PER_SITE):
+                    arr[s_idx * SECTORS_PER_SITE + sec] = "failed"
+                scens.append(arr)
+            return "All 3 Full-Site Outages (Mean)", scens
+
+        if scenario_mode == "all_cells":
+            scens = []
+            for c_idx in range(NUM_CELLS):
+                arr = ["healthy"] * NUM_CELLS
+                arr[c_idx] = "failed"
+                scens.append(arr)
+            return "All 9 Single-Cell Outages (Mean)", scens
+
+        raise ValueError(f"Unsupported scenario_mode: {scenario_mode!r}")
+
+    def _agg_kpi_list(self, kpis: list[dict[str, Any]]) -> dict[str, Any]:
+        return {
+            "qos_outage_pct": round(float(np.mean([k["qos_outage_pct"] for k in kpis])), 2),
+            "rlf_pct": round(float(np.mean([k["rlf_pct"] for k in kpis])), 2),
+            "mean_sinr_db": round(float(np.mean([k["mean_sinr_db"] for k in kpis])), 2),
+            "p05_sinr_db": round(float(np.mean([k["p05_sinr_db"] for k in kpis])), 2),
+            "throughput_mbps": round(float(np.mean([k["throughput_mbps"] for k in kpis])), 2),
+            "cell_qos_ratios": [
+                round(float(v) * 100.0, 2)
+                for v in np.mean([k["cell_qos_ratios"] for k in kpis], axis=0)
+            ],
+            "cell_mean_sinr_db": [
+                round(float(v), 2)
+                for v in np.mean([k["cell_mean_sinr_db"] for k in kpis], axis=0)
+            ],
+            "cell_loads": [
+                round(float(v), 1)
+                for v in np.mean([k["cell_loads"] for k in kpis], axis=0)
+            ],
+        }
+
+    def run_live_benchmarks(
+        self,
+        layout_seed: int = 201,
+        scenario_mode: ScenarioMode = "custom",
+        cell_states: list[str] | None = None,
+        agent_seed: int = 42,
+        ppo_budget: int = 200,
+        hybrid_budget: int = 1030,
+        mask_source: MaskSource = "oracle",
+        noise_db: float = 1.5,
+        ue_density_pct: int = 100,
+        noise_seed: int = 31415,
+        partial_drop_db: float = 20.0,
+    ) -> dict[str, Any]:
+        if ppo_budget not in PPO_BUDGETS:
+            ppo_budget = min(PPO_BUDGETS, key=lambda b: abs(b - ppo_budget))
+        if hybrid_budget not in HYBRID_BUDGETS:
+            hybrid_budget = min(HYBRID_BUDGETS, key=lambda b: abs(b - hybrid_budget))
+
+        scenario_label, scenario_list = self._resolve_benchmark_scenarios(scenario_mode, cell_states)
+        cache_key = (
+            "live_bench_v1",
+            int(layout_seed),
+            scenario_mode,
+            tuple(scenario_list[0]) if scenario_mode == "custom" else None,
+            int(agent_seed),
+            mask_source,
+            float(noise_db),
+            int(ue_density_pct),
+            int(noise_seed),
+            float(partial_drop_db),
+        )
+
+        t_start = time.perf_counter()
+        cached_core = self._search_cache.get(cache_key)
+
+        if cached_core is None:
+            full_bank, full_ue_xy = self._get_bank(layout_seed)
+            bank, _, _ = _subset_gain_bank(full_bank, full_ue_xy, layout_seed, ue_density_pct)
+            default_tilts = np.full(NUM_CELLS, DEFAULT_TILT_DEG, dtype=np.float32)
+            default_powers = np.full(NUM_CELLS, DEFAULT_POWER_DBM, dtype=np.float32)
+
+            kpi_healthy = compute_kpis(mix_gain_bank(bank, default_tilts), default_tilts, default_powers)
+            kpi_healthy_full = compute_kpis(
+                mix_gain_bank(full_bank, default_tilts), default_tilts, default_powers
+            )
+
+            buckets: dict[str, list[dict[str, Any]]] = {
+                "no_action": [],
+                "max_power": [],
+                "greedy_tilt": [],
+                "ppo_v1": [],
+                "ppo_v2": [],
+                "sac_v3": [],
+                "random_search": [],
+                "simulated_annealing": [],
+            }
+            ppo_curve_buckets: dict[int, list[dict[str, Any]]] = {b: [] for b in PPO_BUDGETS}
+            hybrid_curve_buckets: dict[int, list[dict[str, Any]]] = {b: [] for b in HYBRID_BUDGETS}
+            eval_counts: dict[str, list[int]] = {k: [] for k in buckets}
+            timings_ms: dict[str, list[float]] = {k: [] for k in buckets}
+            ppo_timings_ms: dict[int, list[float]] = {b: [] for b in PPO_BUDGETS}
+            hybrid_timings_ms: dict[int, list[float]] = {b: [] for b in HYBRID_BUDGETS}
+
+            for sc_idx, sc_states in enumerate(scenario_list):
+                true_ctrl = np.array([s != "healthy" for s in sc_states], dtype=bool)
+                k_bef = _eval_with_faults(bank, default_tilts, default_powers, sc_states, partial_drop_db)
+                ctrl_mask = true_ctrl
+                if mask_source == "detector_v3" and DETECTOR_V3_PATH.exists():
+                    _, det_mask = self._run_detector_v3(
+                        kpi_healthy_full,
+                        k_bef,
+                        sc_states,
+                        noise_db=noise_db,
+                        noise_seed=noise_seed + sc_idx,
+                    )
+                    ctrl_mask = det_mask
+
+                # 1. No Action
+                buckets["no_action"].append(k_bef)
+                eval_counts["no_action"].append(1)
+                timings_ms["no_action"].append(0.2)
+
+                # 2. Max Power
+                t0 = time.perf_counter()
+                k_mp = _eval_with_faults(
+                    bank,
+                    default_tilts,
+                    np.full(NUM_CELLS, POWER_MAX_DBM, dtype=np.float32),
+                    sc_states,
+                    partial_drop_db,
+                )
+                timings_ms["max_power"].append((time.perf_counter() - t0) * 1000.0)
+                buckets["max_power"].append(k_mp)
+                eval_counts["max_power"].append(1)
+
+                # 3. Greedy Tilt
+                t0 = time.perf_counter()
+                k_gt, n_gt = self._run_greedy_tilt(bank, ctrl_mask, sc_states, partial_drop_db)
+                timings_ms["greedy_tilt"].append((time.perf_counter() - t0) * 1000.0)
+                buckets["greedy_tilt"].append(k_gt)
+                eval_counts["greedy_tilt"].append(n_gt)
+
+                # 4. PPO v1
+                if V1_PPO_PATH.exists():
+                    t0 = time.perf_counter()
+                    k_v1, n_v1 = self._run_ppo_v1(bank, ctrl_mask, sc_states, partial_drop_db)
+                    timings_ms["ppo_v1"].append((time.perf_counter() - t0) * 1000.0)
+                    buckets["ppo_v1"].append(k_v1)
+                    eval_counts["ppo_v1"].append(n_v1)
+
+                # 5. PPO v2
+                if (MODELS_DIR / f"ppo_v2_seed{agent_seed}.zip").exists():
+                    t0 = time.perf_counter()
+                    k_v2, n_v2 = self._run_v2_or_sac(
+                        "ppo_v2", agent_seed, bank, ctrl_mask, sc_states, partial_drop_db
+                    )
+                    timings_ms["ppo_v2"].append((time.perf_counter() - t0) * 1000.0)
+                    buckets["ppo_v2"].append(k_v2)
+                    eval_counts["ppo_v2"].append(n_v2)
+
+                # 6. SAC v3
+                if (MODELS_DIR / f"sac_v3_seed{agent_seed}.zip").exists():
+                    t0 = time.perf_counter()
+                    k_sac, n_sac = self._run_v2_or_sac(
+                        "sac_v3", agent_seed, bank, ctrl_mask, sc_states, partial_drop_db
+                    )
+                    timings_ms["sac_v3"].append((time.perf_counter() - t0) * 1000.0)
+                    buckets["sac_v3"].append(k_sac)
+                    eval_counts["sac_v3"].append(n_sac)
+
+                # 7. PPO v3 across all budgets (6..200)
+                if (MODELS_DIR / f"ppo_v3_seed{agent_seed}.zip").exists():
+                    t0 = time.perf_counter()
+                    ppo_snaps, _, _ = self._run_ppo_v3_budget_checkpoints(
+                        layout_seed,
+                        agent_seed,
+                        bank,
+                        ctrl_mask,
+                        sc_states,
+                        partial_drop_db,
+                        ue_density_pct=ue_density_pct,
+                    )
+                    elapsed = (time.perf_counter() - t0) * 1000.0
+                    for b in PPO_BUDGETS:
+                        ppo_curve_buckets[b].append(ppo_snaps[b])
+                        ppo_timings_ms[b].append(elapsed * (b / max(PPO_BUDGETS)))
+
+                    # 8. Hybrid PPO v3 + SA across all budgets (6..1030)
+                    t0 = time.perf_counter()
+                    hyb_snaps = self._run_hybrid_checkpoints(
+                        layout_seed,
+                        agent_seed,
+                        bank,
+                        ctrl_mask,
+                        sc_states,
+                        partial_drop_db,
+                        ue_density_pct=ue_density_pct,
+                    )
+                    elapsed_h = (time.perf_counter() - t0) * 1000.0
+                    for b in HYBRID_BUDGETS:
+                        hybrid_curve_buckets[b].append(hyb_snaps[b])
+                        hybrid_timings_ms[b].append(elapsed_h * (b / max(HYBRID_BUDGETS)))
+
+                # 9. Random Search (2,000)
+                t0 = time.perf_counter()
+                k_rs, n_rs = self._run_random_search(
+                    layout_seed,
+                    bank,
+                    ctrl_mask,
+                    sc_states,
+                    partial_drop_db,
+                    ue_density_pct=ue_density_pct,
+                )
+                timings_ms["random_search"].append((time.perf_counter() - t0) * 1000.0)
+                buckets["random_search"].append(k_rs)
+                eval_counts["random_search"].append(n_rs)
+
+                # 10. Simulated Annealing (2,000)
+                t0 = time.perf_counter()
+                k_sa, n_sa = self._run_simulated_annealing(
+                    layout_seed,
+                    bank,
+                    ctrl_mask,
+                    sc_states,
+                    partial_drop_db,
+                    ue_density_pct=ue_density_pct,
+                )
+                timings_ms["simulated_annealing"].append((time.perf_counter() - t0) * 1000.0)
+                buckets["simulated_annealing"].append(k_sa)
+                eval_counts["simulated_annealing"].append(n_sa)
+
+            cached_core = {
+                "healthy_ref": self._agg_kpi_list([kpi_healthy]),
+                "base_methods": {
+                    k: {
+                        **self._agg_kpi_list(v),
+                        "n_evaluations": int(round(float(np.mean(eval_counts[k])))),
+                        "compute_ms": round(float(np.mean(timings_ms[k])), 2),
+                    }
+                    for k, v in buckets.items()
+                    if v
+                },
+                "ppo_curve_full": {
+                    b: {
+                        **self._agg_kpi_list(v),
+                        "budget": int(b),
+                        "n_evaluations": int(b),
+                        "compute_ms": round(float(np.mean(ppo_timings_ms[b])), 2),
+                    }
+                    for b, v in ppo_curve_buckets.items()
+                    if v
+                },
+                "hybrid_curve_full": {
+                    b: {
+                        **self._agg_kpi_list(v),
+                        "budget": int(b),
+                        "n_evaluations": int(b),
+                        "compute_ms": round(float(np.mean(hybrid_timings_ms[b])), 2),
+                    }
+                    for b, v in hybrid_curve_buckets.items()
+                    if v
+                },
+            }
+            self._search_cache.set(cache_key, cached_core)
+
+        no_action_ref = cached_core["base_methods"]["no_action"]
+        healthy_ref = cached_core["healthy_ref"]
+        no_act_qos = float(no_action_ref["qos_outage_pct"])
+
+        def _make_row(
+            row_id: str,
+            model_id: str,
+            label: str,
+            group: str,
+            raw: dict[str, Any],
+            budget_param: int | None = None,
+        ) -> dict[str, Any]:
+            return {
+                "id": row_id,
+                "model_id": model_id,
+                "label": label,
+                "group": group,
+                "budget_param": budget_param,
+                "n_evaluations": int(raw["n_evaluations"]),
+                "qos_outage_pct": float(raw["qos_outage_pct"]),
+                "qos_gain_pp": round(no_act_qos - float(raw["qos_outage_pct"]), 2),
+                "rlf_pct": float(raw["rlf_pct"]),
+                "mean_sinr_db": float(raw["mean_sinr_db"]),
+                "p05_sinr_db": float(raw["p05_sinr_db"]),
+                "throughput_mbps": float(raw["throughput_mbps"]),
+                "compute_ms": float(raw["compute_ms"]),
+                "cell_qos_ratios": raw["cell_qos_ratios"],
+                "cell_mean_sinr_db": raw["cell_mean_sinr_db"],
+                "cell_loads": raw["cell_loads"],
+            }
+
+        methods: list[dict[str, Any]] = []
+        base = cached_core["base_methods"]
+        methods.append(_make_row("no_action", "no_action", "No Action", "Baselines", base["no_action"]))
+        methods.append(_make_row("max_power", "max_power", "Max Power (48 dBm)", "Baselines", base["max_power"]))
+        methods.append(_make_row("greedy_tilt", "greedy_tilt", "Greedy Tilt Search", "Baselines", base["greedy_tilt"]))
+        if "ppo_v1" in base:
+            methods.append(_make_row("ppo_v1", "ppo_v1", "PPO v1 (Legacy)", "RL Policies", base["ppo_v1"]))
+        if "ppo_v2" in base:
+            methods.append(_make_row("ppo_v2", "ppo_v2", "PPO v2 (Mask)", "RL Policies", base["ppo_v2"]))
+        if "sac_v3" in base:
+            methods.append(_make_row("sac_v3", "sac_v3", "SAC v3 (Off-Policy)", "RL Policies", base["sac_v3"]))
+
+        ppo_full = cached_core["ppo_curve_full"]
+        if 6 in ppo_full:
+            methods.append(_make_row("ppo_v3_6", "ppo_v3", "PPO v3 (Best-of-5, 6)", "RL Policies", ppo_full[6], budget_param=6))
+        if ppo_budget != 6 and ppo_budget in ppo_full:
+            methods.append(
+                _make_row(
+                    f"ppo_v3_{ppo_budget}",
+                    "ppo_v3",
+                    f"PPO v3 ({ppo_budget} evals)",
+                    "RL Policies",
+                    ppo_full[ppo_budget],
+                    budget_param=int(ppo_budget),
+                )
+            )
+
+        hyb_full = cached_core["hybrid_curve_full"]
+        if 206 in hyb_full:
+            methods.append(_make_row("hybrid_206", "hybrid", "Hybrid PPO+SA (206)", "Hybrid RL + Search", hyb_full[206], budget_param=206))
+        if hybrid_budget != 206 and hybrid_budget in hyb_full:
+            methods.append(
+                _make_row(
+                    f"hybrid_{hybrid_budget}",
+                    "hybrid",
+                    f"Hybrid PPO+SA ({hybrid_budget})",
+                    "Hybrid RL + Search",
+                    hyb_full[hybrid_budget],
+                    budget_param=int(hybrid_budget),
+                )
+            )
+
+        methods.append(_make_row("random_search", "random_search", "Random Search (2,000)", "Classical Search", base["random_search"]))
+        methods.append(_make_row("simulated_annealing", "simulated_annealing", "Sim. Annealing (2,000)", "Classical Search", base["simulated_annealing"]))
+
+        # Build multi-stage recovery waterfall (Spec Pattern 8)
+        waterfall = [
+            {
+                "stage": "Healthy Baseline",
+                "sub": "All 9 cells @ 10° / 40 dBm",
+                "qos": float(healthy_ref["qos_outage_pct"]),
+                "delta": 0.0,
+                "kind": "base",
+            },
+            {
+                "stage": "Outage Impact (No Action)",
+                "sub": scenario_label,
+                "qos": no_act_qos,
+                "delta": round(no_act_qos - float(healthy_ref["qos_outage_pct"]), 2),
+                "kind": "loss",
+            },
+        ]
+        prev_qos = no_act_qos
+        if 6 in ppo_full:
+            q6 = float(ppo_full[6]["qos_outage_pct"])
+            waterfall.append({
+                "stage": "PPO v3 (Best-of-5, 6 evals)",
+                "sub": "Fast deterministic RL policy",
+                "qos": q6,
+                "delta": round(q6 - prev_qos, 2),
+                "kind": "gain" if q6 <= prev_qos else "loss",
+            })
+            prev_qos = q6
+        if ppo_budget != 6 and ppo_budget in ppo_full:
+            qp = float(ppo_full[ppo_budget]["qos_outage_pct"])
+            waterfall.append({
+                "stage": f"PPO v3 Multi-Rollout ({ppo_budget} evals)",
+                "sub": "Extra stochastic policy rollouts",
+                "qos": qp,
+                "delta": round(qp - prev_qos, 2),
+                "kind": "gain" if qp <= prev_qos else "loss",
+            })
+            prev_qos = qp
+        if hybrid_budget in hyb_full:
+            qh = float(hyb_full[hybrid_budget]["qos_outage_pct"])
+            ref_from = float(ppo_full[6]["qos_outage_pct"]) if 6 in ppo_full else no_act_qos
+            waterfall.append({
+                "stage": f"Hybrid PPO+SA ({hybrid_budget} evals)",
+                "sub": "Simulated Annealing refinement from PPO-6",
+                "qos": qh,
+                "delta": round(qh - ref_from, 2),
+                "kind": "gain" if qh <= ref_from else "loss",
+            })
+        qsa = float(base["simulated_annealing"]["qos_outage_pct"])
+        waterfall.append({
+            "stage": "Simulated Annealing (2,000 evals)",
+            "sub": "High-budget classical search reference",
+            "qos": qsa,
+            "delta": round(qsa - no_act_qos, 2),
+            "kind": "subtotal",
+        })
+
+        total_ms = (time.perf_counter() - t_start) * 1000.0
+        return {
+            "layout_seed": int(layout_seed),
+            "scenario_mode": scenario_mode,
+            "scenario_label": scenario_label,
+            "n_scenarios": len(scenario_list),
+            "agent_seed": int(agent_seed),
+            "ppo_budget": int(ppo_budget),
+            "hybrid_budget": int(hybrid_budget),
+            "mask_source": mask_source,
+            "noise_db": float(noise_db),
+            "ue_density_pct": int(ue_density_pct),
+            "compute_ms": round(float(total_ms), 2),
+            "healthy_ref": healthy_ref,
+            "no_action_ref": no_action_ref,
+            "methods": methods,
+            "ppo_curve": [ppo_full[b] for b in PPO_BUDGETS if b in ppo_full],
+            "hybrid_curve": [hyb_full[b] for b in HYBRID_BUDGETS if b in hyb_full],
+            "waterfall": waterfall,
+        }

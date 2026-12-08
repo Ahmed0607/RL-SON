@@ -1868,13 +1868,236 @@ html[data-palette="emerald"] .btn-primary:hover { filter: brightness(1.07); }
 .rmc-power-val { font-family: var(--font-mono); font-size: 0.68rem; font-weight: 700; color: var(--color-slate-100); min-width: 58px; text-align: end; }
 
 /* ==========================================================================
-   TAB 2: FROZEN BENCHMARKS VIEW
+   TAB 2: LIVE DYNAMIC ANALYTICS & FROZEN BENCHMARKS (Spec Section 6)
    ========================================================================== */
+@keyframes shimmer {
+  0% { background-position: -400px 0; }
+  100% { background-position: 400px 0; }
+}
+
+.skeleton {
+  border-radius: 1rem;
+  background-color: var(--app-surface-elevated);
+  background-image: linear-gradient(90deg, transparent 0, rgba(148, 163, 184, 0.14) 50%, transparent 100%);
+  background-size: 400px 100%;
+  background-repeat: no-repeat;
+  animation: shimmer 1.8s ease-in-out infinite;
+}
+.skel-kpi { height: 132px; }
+.skel-panel { height: 340px; }
+.bench-skeleton-wrap { display: flex; flex-direction: column; gap: 16px; }
+
 .bench-header { display: flex; align-items: flex-end; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
+.bench-top-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.bench-live-stack { display: flex; flex-direction: column; gap: 16px; }
+
+.bench-controls-card {
+  padding: 12px 16px;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 14px;
+}
+.bench-ctrl-group { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.bench-ctrl-meta { margin-inline-start: auto; }
+
+/* Pattern 6: 2x2 Interactive SVG Scatter / Quadrant Matrix */
+.quadrant-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 7fr) minmax(260px, 5fr);
+  gap: 16px;
+  align-items: stretch;
+}
+.quadrant-plot-wrap {
+  border-radius: 1rem;
+  border: 1px solid var(--app-border);
+  background: var(--color-slate-950);
+  padding: 8px;
+}
+.quadrant-inspector {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px;
+}
+.qi-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.qi-title { font-size: 1.05rem; font-weight: 800; color: var(--color-slate-100); }
+.qi-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+.qi-tile {
+  border-radius: 0.75rem;
+  border: 1px solid var(--app-border);
+  background: var(--app-surface);
+  padding: 8px 10px;
+}
+.qi-lbl { font-size: 0.62rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--color-slate-500); }
+.qi-val { font-size: 1rem; font-weight: 800; color: var(--color-slate-100); margin-top: 2px; }
+.qi-callout {
+  border-radius: 0.85rem;
+  border: 1px solid var(--app-border);
+  background: var(--app-surface);
+  padding: 10px 12px;
+  font-size: 0.74rem;
+  line-height: 1.45;
+  color: var(--color-slate-300);
+}
+
+/* Pattern 8: Multi-Stage Waterfall + Goal vs Actual Vertical Bar Chart */
+.waterfall-split-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 7fr) minmax(300px, 5fr);
+  gap: 16px;
+  align-items: stretch;
+}
+.wf-col, .goal-col { display: flex; flex-direction: column; gap: 12px; }
+.wf-stack {
+  border-radius: 1rem;
+  border: 1px solid var(--app-border);
+  background: var(--color-slate-950);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+.wf-row {
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--app-border);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.wf-row:last-child { border-bottom: none; }
+.wf-row.wf-subtotal { background: var(--app-surface-elevated); }
+.wf-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.wf-title { font-size: 0.78rem; font-weight: 700; color: var(--color-slate-100); }
+.wf-sub { font-size: 0.68rem; color: var(--color-slate-500); }
+.wf-nums { text-align: end; font-size: 0.74rem; font-weight: 700; white-space: nowrap; }
+.wf-track { height: 5px; width: 100%; border-radius: 9999px; background: var(--color-slate-800); overflow: hidden; }
+.wf-fill { height: 100%; border-radius: 9999px; transition: width 0.45s var(--ease-out-expo); }
+.wf-banner {
+  margin-top: auto;
+  border-radius: 0.9rem;
+  padding: 11px 14px;
+  border: 1px solid rgba(34, 197, 94, 0.35);
+  background: var(--color-emerald-950);
+  color: var(--color-emerald-400);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 0.76rem;
+  font-weight: 700;
+}
+
+.goal-bars-card { display: flex; flex-direction: column; gap: 10px; }
+.goal-bars-strip {
+  position: relative;
+  height: 128px;
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  padding: 14px 6px 0;
+  border-bottom: 1px solid var(--app-border);
+}
+.goal-ref-line {
+  pointer-events: none;
+  position: absolute;
+  inset-inline: 0;
+  border-top: 1.5px dashed var(--color-slate-500);
+}
+.goal-ref-tag {
+  position: absolute;
+  inset-inline-end: 4px;
+  top: -15px;
+  font-family: var(--font-mono);
+  font-size: 0.6rem;
+  color: var(--color-slate-400);
+  background: var(--app-surface-elevated);
+  padding: 0 4px;
+}
+.goal-bar-col {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  height: 100%;
+  justify-content: flex-end;
+}
+.goal-bar-rect {
+  width: 100%;
+  max-width: 28px;
+  border-top-left-radius: 6px;
+  border-top-right-radius: 6px;
+  transition: height 0.4s var(--ease-out-expo), filter 0.15s ease;
+}
+.goal-bar-rect:hover { filter: brightness(1.2); }
+.goal-bar-lbl { font-family: var(--font-mono); font-size: 0.58rem; color: var(--color-slate-400); padding-bottom: 4px; }
+
+/* Pattern 7: 9-Cell x Controller Intensity Heatmap Matrix */
+.heatmap-scroll { overflow-x: auto; padding-bottom: 4px; }
+.hm-grid { display: grid; gap: 4px; min-width: 680px; align-items: center; }
+.hm-col-head {
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  font-weight: 700;
+  color: var(--color-slate-400);
+  text-align: center;
+  padding: 4px 2px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hm-row-lbl {
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: var(--color-slate-300);
+  padding-inline-end: 6px;
+}
+.hm-cell {
+  height: 26px;
+  border-radius: 5px;
+  border: 1px solid var(--app-border);
+  display: grid;
+  place-items: center;
+  font-family: var(--font-mono);
+  font-size: 0.6rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform 0.14s ease, border-color 0.14s ease;
+}
+.hm-cell:hover { transform: scale(1.08); z-index: 5; border-color: var(--color-slate-100); }
+
+.heatmap-inspector {
+  margin-top: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 9px 12px;
+  font-size: 0.74rem;
+}
+.hm-legend { display: inline-flex; align-items: center; gap: 5px; font-size: 0.68rem; color: var(--color-slate-400); }
+.hm-swatch { width: 12px; height: 12px; border-radius: 3px; border: 1px solid var(--app-border); display: inline-block; }
+
+.heatmap-insights-row {
+  margin-top: 10px;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+.hm-insight-card {
+  border-radius: 0.85rem;
+  border: 1px solid var(--app-border);
+  background: var(--app-surface-elevated);
+  padding: 10px 12px;
+}
+
 .bench-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 .bench-card { padding: 18px 20px; }
 .bench-full { grid-column: span 2; }
-.bench-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
+.bench-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
 
 /* Pattern 5: Horizontal Progress Breakdown Cards */
 .progress-stack { display: flex; flex-direction: column; gap: 7px; }
@@ -2067,6 +2290,8 @@ html[data-palette="monochrome"][data-theme="dark"] .switch-pill[aria-checked="tr
   .map-single-grid { grid-template-columns: 1fr; }
   .map-canvas-shell { min-height: 460px; }
   .rf-sites-grid { grid-template-columns: 1fr; }
+  .quadrant-grid, .waterfall-split-grid { grid-template-columns: 1fr; }
+  .heatmap-insights-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
 @media (max-width: 1024px) {
