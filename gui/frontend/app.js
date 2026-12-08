@@ -212,6 +212,10 @@ const state = {
   benchSelectedMethodId: "ppo_v3_200",
   benchQuadrantFilter: "all",
   benchHeatmapMetric: "qos",
+  benchFrontierMetric: "qos",
+  benchFrontierHidden: new Set(),
+  benchFrontierHoverSeries: null,
+  benchFrontierPinnedKey: null,
   liveBenchData: null,
   liveBenchSeq: 0,
 };
@@ -368,7 +372,12 @@ const dom = {
   benchScatterInspector: document.getElementById("bench-scatter-inspector"),
   wfSummaryBadge: document.getElementById("wf-summary-badge"),
   benchWaterfall: document.getElementById("bench-waterfall"),
+  benchFrontierMetric: document.getElementById("bench-frontier-metric"),
+  benchFrontierLegend: document.getElementById("bench-frontier-legend"),
+  benchFrontierStage: document.getElementById("bench-frontier-stage"),
   benchLiveBudgetSvg: document.getElementById("bench-live-budget-svg"),
+  benchFrontierTooltip: document.getElementById("bench-frontier-tooltip"),
+  benchFrontierSpotlight: document.getElementById("bench-frontier-spotlight"),
   benchGoalBars: document.getElementById("bench-goal-bars"),
   benchHeatmapMetric: document.getElementById("bench-heatmap-metric"),
   benchHeatmapWrap: document.getElementById("bench-heatmap-wrap"),
@@ -1609,6 +1618,13 @@ function bindEvents() {
     state.benchLayoutSeed = Number(dom.benchLayoutSelect.value);
     loadAndRenderLiveBenchmarks();
   });
+  dom.benchFrontierMetric.querySelectorAll(".seg-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.benchFrontierMetric = btn.dataset.fm;
+      dom.benchFrontierMetric.querySelectorAll(".seg-btn").forEach((b) => b.classList.toggle("active", b === btn));
+      if (state.liveBenchData) renderHeroBudgetFrontier(state.liveBenchData);
+    });
+  });
   dom.benchQuadFilter.querySelectorAll(".seg-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
       state.benchQuadrantFilter = btn.dataset.q;
@@ -2350,9 +2366,10 @@ function renderLiveBenchmarks(D) {
     state.benchSelectedMethodId = D.methods[D.methods.length - 1]?.id || "no_action";
   }
   renderLiveKpiRow(D);
+  renderHeroBudgetFrontier(D);
   renderLiveScatterAndInspector(D);
   renderLiveWaterfall(D);
-  renderLiveBudgetAndGoal(D);
+  renderLiveGoalBars(D);
   renderLiveHeatmap(D);
   renderLiveLeaderboard(D);
 }
@@ -2593,71 +2610,661 @@ function renderLiveWaterfall(D) {
   dom.benchWaterfall.innerHTML = html;
 }
 
-// Pattern 8 (Right 5-col): Live Log-Scale Budget Curve + Goal-vs-Actual Vertical Bar Strip
-function renderLiveBudgetAndGoal(D) {
-  const cw = 460;
-  const ch = 225;
-  const mL = 42; const mR = 14; const mT = 22; const mB = 38;
-  const logMin = Math.log10(4);
-  const logMax = Math.log10(2600);
-  const maxQ = Math.max(40, D.no_action_ref.qos_outage_pct + 4);
-  const sx = (b) => mL + ((Math.log10(b) - logMin) / (logMax - logMin)) * (cw - mL - mR);
-  const sy = (q) => mT + (1 - Math.max(0, Math.min(maxQ, q)) / maxQ) * (ch - mT - mB);
+// HERO STAGE: Full-Width All-Models Evaluation Budget Frontier (1 -> 2,000 Evals)
+function renderHeroBudgetFrontier(D) {
+  const metricCfg = {
+    qos: {
+      key: "qos_outage_pct",
+      label: "QoS Outage (%)",
+      badge: "Lower is Better ↓",
+      fmt: (v) => `${v.toFixed(2)}%`,
+      tickFmt: (v) => `${v.toFixed(0)}%`,
+      lowerBetter: true,
+    },
+    sinr: {
+      key: "mean_sinr_db",
+      label: "Mean SINR (dB)",
+      badge: "Higher is Better ↑",
+      fmt: (v) => `${v.toFixed(2)} dB`,
+      tickFmt: (v) => `${v.toFixed(1)}`,
+      lowerBetter: false,
+    },
+    tp: {
+      key: "throughput_mbps",
+      label: "Total Throughput (Mbps)",
+      badge: "Higher is Better ↑",
+      fmt: (v) => `${v.toFixed(1)} Mbps`,
+      tickFmt: (v) => `${v.toFixed(0)}`,
+      lowerBetter: false,
+    },
+  }[state.benchFrontierMetric || "qos"];
 
-  const saRow = D.methods.find((m) => m.id === "simulated_annealing");
-  const rsRow = D.methods.find((m) => m.id === "random_search");
+  const mById = new Map((D.methods || []).map((m) => [m.id, m]));
+  const getVal = (row) => Number(row[metricCfg.key] ?? 0);
+  const noActQos = Number(D.no_action_ref?.qos_outage_pct ?? 0);
 
-  let svg = `<svg class="bench-svg" viewBox="0 0 ${cw} ${ch}">`;
-  for (let q = 0; q <= maxQ; q += 10) {
-    svg += `<line x1="${mL}" y1="${sy(q)}" x2="${cw - mR}" y2="${sy(q)}" stroke="var(--app-border)" />`;
-    svg += `<text x="${mL - 5}" y="${sy(q) + 3}" text-anchor="end" fill="var(--color-slate-500)" font-family="var(--font-mono)" font-size="9.5">${q}%</text>`;
-  }
-  for (const b of [6, 26, 51, 100, 206, 506, 1030, 2000]) {
-    svg += `<line x1="${sx(b)}" y1="${mT}" x2="${sx(b)}" y2="${ch - mB}" stroke="var(--app-border)" />`;
-    svg += `<text x="${sx(b)}" y="${ch - mB + 13}" text-anchor="middle" fill="var(--color-slate-500)" font-family="var(--font-mono)" font-size="8.5">${b}</text>`;
-  }
-  svg += `<text x="${(mL + cw - mR) / 2}" y="${ch - 5}" text-anchor="middle" fill="var(--color-slate-400)" font-size="10">Live Budget Curve (Evals, log)</text>`;
+  const hybCurve = D.hybrid_curve || [];
+  const ppoCurve = D.ppo_curve || [];
+  const saCurve = D.sa_curve || [];
+  const rsCurve = D.random_curve || [];
+  const greedyRow = mById.get("greedy_tilt");
+  const ppoV1 = mById.get("ppo_v1");
+  const ppoV2 = mById.get("ppo_v2");
+  const sacV3 = mById.get("sac_v3");
+  const noActRow = mById.get("no_action");
+  const maxPowRow = mById.get("max_power");
 
-  // Reference dashed horizontal lines for SA-2000 & Random-2000
-  if (rsRow) {
-    svg += `<line x1="${mL}" y1="${sy(rsRow.qos_outage_pct)}" x2="${cw - mR}" y2="${sy(rsRow.qos_outage_pct)}" stroke="var(--color-sky-400)" stroke-dasharray="4 3" stroke-opacity="0.7" />`;
+  const activeHybPt = hybCurve.find((p) => p.budget === D.hybrid_budget) || hybCurve[hybCurve.length - 1];
+  const activePpoPt = ppoCurve.find((p) => p.budget === D.ppo_budget) || ppoCurve[ppoCurve.length - 1];
+  const lastSaPt = saCurve[saCurve.length - 1] || mById.get("simulated_annealing");
+  const lastRsPt = rsCurve[rsCurve.length - 1] || mById.get("random_search");
+
+  // 7 interactive legend groups covering every controller & curve
+  const legendSeries = [
+    {
+      key: "hybrid",
+      label: "Hybrid PPO+SA (6→1,030)",
+      color: "var(--color-emerald-400)",
+      swatch: `<svg width="16" height="10" viewBox="0 0 16 10"><line x1="1" y1="5" x2="15" y2="5" stroke="var(--color-emerald-400)" stroke-width="3"/><circle cx="8" cy="5" r="3" fill="var(--color-emerald-400)"/></svg>`,
+      readout: activeHybPt ? metricCfg.fmt(getVal(activeHybPt)) : "--",
+    },
+    {
+      key: "ppo_v3",
+      label: "PPO v3 (6→200)",
+      color: "var(--color-sky-400)",
+      swatch: `<svg width="16" height="10" viewBox="0 0 16 10"><line x1="1" y1="5" x2="15" y2="5" stroke="var(--color-sky-400)" stroke-width="2.5"/><circle cx="8" cy="5" r="2.8" fill="var(--color-sky-400)"/></svg>`,
+      readout: activePpoPt ? metricCfg.fmt(getVal(activePpoPt)) : "--",
+    },
+    {
+      key: "sa",
+      label: "Sim. Annealing (1→2,000)",
+      color: "var(--color-violet-400)",
+      swatch: `<svg width="16" height="10" viewBox="0 0 16 10"><line x1="1" y1="5" x2="15" y2="5" stroke="var(--color-violet-400)" stroke-width="2.4"/><polygon points="8,1.5 11.5,5 8,8.5 4.5,5" fill="var(--color-violet-400)"/></svg>`,
+      readout: lastSaPt ? metricCfg.fmt(getVal(lastSaPt)) : "--",
+    },
+    {
+      key: "random",
+      label: "Random Search (1→2,000)",
+      color: "#f97316",
+      swatch: `<svg width="16" height="10" viewBox="0 0 16 10"><line x1="1" y1="5" x2="15" y2="5" stroke="#f97316" stroke-width="2.2" stroke-dasharray="4 2"/><rect x="5.5" y="2.5" width="5" height="5" fill="#f97316"/></svg>`,
+      readout: lastRsPt ? metricCfg.fmt(getVal(lastRsPt)) : "--",
+    },
+    {
+      key: "greedy",
+      label: greedyRow ? `Greedy Tilt (${greedyRow.n_evaluations} ev)` : "Greedy Tilt",
+      color: "var(--color-amber-400)",
+      swatch: `<svg width="14" height="12" viewBox="0 0 14 12"><polygon points="7,1.5 12.5,10.5 1.5,10.5" fill="var(--color-amber-400)"/></svg>`,
+      readout: greedyRow ? metricCfg.fmt(getVal(greedyRow)) : "--",
+    },
+    {
+      key: "rl_legacy",
+      label: "PPO v1 / v2 & SAC v3 (6)",
+      color: "#f472b6",
+      swatch: `<svg width="14" height="12" viewBox="0 0 14 12"><polygon points="7,1 12,6 7,11 2,6" fill="#f472b6"/></svg>`,
+      readout: sacV3 ? metricCfg.fmt(getVal(sacV3)) : ppoV2 ? metricCfg.fmt(getVal(ppoV2)) : "--",
+    },
+    {
+      key: "baselines",
+      label: "No Action & Max Power (1)",
+      color: "var(--color-rose-400)",
+      swatch: `<svg width="14" height="12" viewBox="0 0 14 12"><circle cx="7" cy="6" r="4" fill="var(--color-rose-400)"/></svg>`,
+      readout: noActRow ? metricCfg.fmt(getVal(noActRow)) : "--",
+    },
+  ];
+
+  // Render interactive legend pills
+  dom.benchFrontierLegend.innerHTML = legendSeries
+    .map((s) => {
+      const isHidden = state.benchFrontierHidden.has(s.key);
+      return `
+        <button type="button" class="frontier-pill${isHidden ? " is-hidden" : ""}" data-fseries="${s.key}" title="Click to toggle · Hover to spotlight">
+          <span class="frontier-swatch">${s.swatch}</span>
+          <span>${s.label}</span>
+          <span class="frontier-pill-val">${s.readout}</span>
+        </button>`;
+    })
+    .join("");
+
+  const isVis = (k) => !state.benchFrontierHidden.has(k);
+
+  // Gather visible Y values to compute crisp padded Y scale
+  const allVals = [];
+  if (isVis("hybrid")) hybCurve.forEach((p) => allVals.push(getVal(p)));
+  if (isVis("ppo_v3")) ppoCurve.forEach((p) => allVals.push(getVal(p)));
+  if (isVis("sa")) saCurve.forEach((p) => allVals.push(getVal(p)));
+  if (isVis("random")) rsCurve.forEach((p) => allVals.push(getVal(p)));
+  if (isVis("greedy") && greedyRow) allVals.push(getVal(greedyRow));
+  if (isVis("rl_legacy")) [ppoV1, ppoV2, sacV3].forEach((r) => { if (r) allVals.push(getVal(r)); });
+  if (isVis("baselines")) [noActRow, maxPowRow].forEach((r) => { if (r) allVals.push(getVal(r)); });
+  if (!allVals.length) allVals.push(0, 10);
+
+  let rawMin = Math.min(...allVals);
+  let rawMax = Math.max(...allVals);
+  if (rawMax - rawMin < 1.0) {
+    rawMin -= 1.0;
+    rawMax += 1.0;
   }
-  if (saRow) {
-    svg += `<line x1="${mL}" y1="${sy(saRow.qos_outage_pct)}" x2="${cw - mR}" y2="${sy(saRow.qos_outage_pct)}" stroke="var(--color-violet-400)" stroke-dasharray="4 3" stroke-opacity="0.85" />`;
+  const span = rawMax - rawMin;
+  let yMin = metricCfg.key === "qos_outage_pct" ? Math.max(0, Math.floor((rawMin - span * 0.1) / 2) * 2) : rawMin - span * 0.12;
+  let yMax = metricCfg.key === "qos_outage_pct" ? Math.ceil((rawMax + span * 0.12) / 2) * 2 : rawMax + span * 0.12;
+  if (yMax - yMin < 2) yMax = yMin + 2;
+
+  const W = 1120;
+  const H = 440;
+  const pad = { top: 36, right: 172, bottom: 54, left: 66 };
+  const plotW = W - pad.left - pad.right;
+  const plotH = H - pad.top - pad.bottom;
+  const logMin = Math.log10(0.82);
+  const logMax = Math.log10(2500);
+  const sx = (ev) => pad.left + ((Math.log10(Math.max(1, ev)) - logMin) / (logMax - logMin)) * plotW;
+  const sy = (val) => pad.top + (1 - (val - yMin) / Math.max(1e-6, yMax - yMin)) * plotH;
+
+  let svg = `<svg class="bench-svg" id="frontier-hero-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="All-models evaluation budget frontier">`;
+
+  // Shaded Real-Time RL (<=100 ev) vs High-Budget Search (>100 ev) background zones
+  const cut100X = sx(100);
+  svg += `<rect x="${pad.left}" y="${pad.top}" width="${(cut100X - pad.left).toFixed(1)}" height="${plotH}" fill="rgba(16, 185, 129, 0.055)" />`;
+  svg += `<rect x="${cut100X.toFixed(1)}" y="${pad.top}" width="${(pad.left + plotW - cut100X).toFixed(1)}" height="${plotH}" fill="rgba(139, 92, 246, 0.04)" />`;
+  svg += `<line x1="${cut100X.toFixed(1)}" y1="${pad.top}" x2="${cut100X.toFixed(1)}" y2="${pad.top + plotH}" stroke="var(--color-emerald-400)" stroke-opacity="0.32" stroke-width="1.2" stroke-dasharray="4 4" />`;
+  svg += `<text x="${pad.left + 10}" y="${pad.top + 16}" fill="var(--color-emerald-400)" font-size="10" font-weight="700" letter-spacing="0.06em" opacity="0.88">REAL-TIME RL ZONE (≤100 EVALS) · ${metricCfg.badge.toUpperCase()}</text>`;
+  svg += `<text x="${cut100X + 10}" y="${pad.top + 16}" fill="var(--color-violet-300)" font-size="10" font-weight="700" letter-spacing="0.06em" opacity="0.85">HIGH-BUDGET REFINEMENT &amp; SEARCH (&gt;100 EVALS)</text>`;
+
+  // Horizontal Y grid & labels
+  const nYTicks = 5;
+  for (let i = 0; i <= nYTicks; i++) {
+    const val = yMin + ((yMax - yMin) * i) / nYTicks;
+    const y = sy(val);
+    svg += `<line x1="${pad.left}" y1="${y.toFixed(1)}" x2="${pad.left + plotW}" y2="${y.toFixed(1)}" stroke="var(--app-border)" stroke-width="1" />`;
+    svg += `<text x="${pad.left - 10}" y="${y.toFixed(1)}" text-anchor="end" dominant-baseline="central" fill="var(--color-slate-400)" font-family="var(--font-mono)" font-size="10.5">${metricCfg.tickFmt(val)}</text>`;
+  }
+  svg += `<text x="18" y="${pad.top + plotH / 2}" text-anchor="middle" transform="rotate(-90 18 ${pad.top + plotH / 2})" fill="var(--color-slate-300)" font-size="11.5" font-weight="600">${metricCfg.label}</text>`;
+
+  // Vertical X grid & log-scale checkpoint ticks
+  const xTicks = [1, 6, 10, 26, 51, 100, 206, 506, 1030, 2000];
+  for (const ev of xTicks) {
+    const x = sx(ev);
+    svg += `<line x1="${x.toFixed(1)}" y1="${pad.top}" x2="${x.toFixed(1)}" y2="${pad.top + plotH}" stroke="var(--app-border)" stroke-opacity="0.7" />`;
+    svg += `<text x="${x.toFixed(1)}" y="${pad.top + plotH + 18}" text-anchor="middle" fill="var(--color-slate-300)" font-family="var(--font-mono)" font-size="10.5">${ev.toLocaleString()}</text>`;
+  }
+  svg += `<text x="${pad.left + plotW / 2}" y="${H - 12}" text-anchor="middle" fill="var(--color-slate-300)" font-size="11.5" font-weight="600">Network Evaluations (log scale · left = faster inference)</text>`;
+
+  // Pre-rendered interactive hover crosshair
+  svg += `<line id="frontier-crosshair" x1="${pad.left}" y1="${pad.top}" x2="${pad.left}" y2="${pad.top + plotH}" stroke="var(--color-slate-300)" stroke-width="1.2" stroke-dasharray="3 3" opacity="0" pointer-events="none" />`;
+
+  // Registry of every clickable/hoverable marker point across all models
+  const pointsRegistry = [];
+  const callouts = [];
+
+  const regPoint = (ptData) => {
+    const idx = pointsRegistry.length;
+    pointsRegistry.push(ptData);
+    return idx;
+  };
+
+  // Helper to compute QoS gain even on curve checkpoints that omit qos_gain_pp
+  const calcGain = (pt) => (pt.qos_gain_pp !== undefined ? Number(pt.qos_gain_pp) : noActQos - Number(pt.qos_outage_pct));
+
+  // 1. Baselines horizontal ref + markers @ 1 eval
+  if (isVis("baselines")) {
+    svg += `<g class="frontier-series-group" data-fgroup="baselines">`;
+    if (noActRow) {
+      const v = getVal(noActRow);
+      const y = sy(v);
+      const x = sx(1);
+      svg += `<line x1="${pad.left}" y1="${y.toFixed(1)}" x2="${pad.left + plotW}" y2="${y.toFixed(1)}" stroke="var(--color-slate-400)" stroke-width="1.3" stroke-dasharray="6 4" stroke-opacity="0.7" />`;
+      const idx = regPoint({
+        key: "no_action",
+        series: "baselines",
+        model_id: "no_action",
+        budget_param: null,
+        label: noActRow.label,
+        budget: 1,
+        val: v,
+        qos: noActRow.qos_outage_pct,
+        gain: 0,
+        sinr: noActRow.mean_sinr_db,
+        p05: noActRow.p05_sinr_db,
+        tp: noActRow.throughput_mbps,
+        color: "var(--color-slate-300)",
+        cx: x,
+        cy: y,
+      });
+      svg += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="6" fill="var(--color-slate-400)" stroke="var(--app-surface)" stroke-width="1.8" />`;
+      svg += `<circle class="frontier-hit" data-pidx="${idx}" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="13" fill="transparent" />`;
+      callouts.push({ y, xEnd: pad.left + plotW, text: `No Action ${metricCfg.fmt(v)}`, color: "var(--color-slate-300)", series: "baselines" });
+    }
+    if (maxPowRow) {
+      const v = getVal(maxPowRow);
+      const y = sy(v);
+      // Slight horizontal offset if very close vertically to No Action at x=1
+      const closeToNoAct = noActRow && Math.abs(sy(getVal(noActRow)) - y) < 12;
+      const x = sx(1) + (closeToNoAct ? 7 : 0);
+      const idx = regPoint({
+        key: "max_power",
+        series: "baselines",
+        model_id: "max_power",
+        budget_param: null,
+        label: maxPowRow.label,
+        budget: 1,
+        val: v,
+        qos: maxPowRow.qos_outage_pct,
+        gain: calcGain(maxPowRow),
+        sinr: maxPowRow.mean_sinr_db,
+        p05: maxPowRow.p05_sinr_db,
+        tp: maxPowRow.throughput_mbps,
+        color: "var(--color-rose-400)",
+        cx: x,
+        cy: y,
+      });
+      svg += `<polygon points="${trianglePoints(x, y, 7.2).replace(/,/g, " ")}" transform="rotate(180 ${x.toFixed(1)} ${y.toFixed(1)})" fill="var(--color-rose-400)" stroke="var(--app-surface)" stroke-width="1.5" />`;
+      svg += `<circle class="frontier-hit" data-pidx="${idx}" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="13" fill="transparent" />`;
+      callouts.push({ y, xEnd: x, text: `MaxP 48dBm ${metricCfg.fmt(v)}`, color: "var(--color-rose-400)", series: "baselines" });
+    }
+    svg += `</g>`;
   }
 
-  // Live PPO v3 (6..200)
-  if (D.ppo_curve.length) {
-    const poly = D.ppo_curve.map((p) => `${sx(p.budget).toFixed(1)},${sy(p.qos_outage_pct).toFixed(1)}`).join(" ");
-    svg += `<polyline points="${poly}" fill="none" stroke="var(--color-sky-400)" stroke-width="2.4" />`;
-    for (const p of D.ppo_curve) {
-      svg += `<circle cx="${sx(p.budget).toFixed(1)}" cy="${sy(p.qos_outage_pct).toFixed(1)}" r="${p.budget === D.ppo_budget ? 5 : 3.2}" fill="var(--color-sky-400)" stroke="var(--app-surface)" stroke-width="1.2"><title>PPO v3 @ ${p.budget} ev: ${p.qos_outage_pct.toFixed(2)}%</title></circle>`;
+  // 2. Random Search (1 -> 2,000) dashed orange
+  if (isVis("random") && rsCurve.length) {
+    svg += `<g class="frontier-series-group" data-fgroup="random">`;
+    const poly = rsCurve.map((p) => `${sx(p.budget).toFixed(1)},${sy(getVal(p)).toFixed(1)}`).join(" ");
+    svg += `<polyline points="${poly}" fill="none" stroke="#f97316" stroke-width="2.4" stroke-dasharray="7 4" stroke-linecap="round" stroke-linejoin="round" />`;
+    for (const p of rsCurve) {
+      const cx = sx(p.budget);
+      const cy = sy(getVal(p));
+      const idx = regPoint({
+        key: `random_${p.budget}`,
+        series: "random",
+        model_id: "random_search",
+        budget_param: null,
+        label: `Random Search (${p.budget.toLocaleString()} ev)`,
+        budget: p.budget,
+        val: getVal(p),
+        qos: p.qos_outage_pct,
+        gain: calcGain(p),
+        sinr: p.mean_sinr_db,
+        p05: p.p05_sinr_db,
+        tp: p.throughput_mbps,
+        color: "#f97316",
+        cx,
+        cy,
+      });
+      svg += `<rect x="${(cx - 3.6).toFixed(1)}" y="${(cy - 3.6).toFixed(1)}" width="7.2" height="7.2" rx="1.2" fill="#f97316" stroke="var(--app-surface)" stroke-width="1.3" />`;
+      svg += `<circle class="frontier-hit" data-pidx="${idx}" cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="12" fill="transparent" />`;
+    }
+    const last = rsCurve[rsCurve.length - 1];
+    callouts.push({ y: sy(getVal(last)), xEnd: sx(last.budget), text: `Random (2k) ${metricCfg.fmt(getVal(last))}`, color: "#f97316", series: "random" });
+    svg += `</g>`;
+  }
+
+  // 3. Simulated Annealing (1 -> 2,000) violet + subtle SA-2000 reference dash
+  if (isVis("sa") && saCurve.length) {
+    svg += `<g class="frontier-series-group" data-fgroup="sa">`;
+    const last = saCurve[saCurve.length - 1];
+    svg += `<line x1="${pad.left}" y1="${sy(getVal(last)).toFixed(1)}" x2="${pad.left + plotW}" y2="${sy(getVal(last)).toFixed(1)}" stroke="var(--color-violet-400)" stroke-width="1.1" stroke-dasharray="3 4" stroke-opacity="0.55" />`;
+    const poly = saCurve.map((p) => `${sx(p.budget).toFixed(1)},${sy(getVal(p)).toFixed(1)}`).join(" ");
+    svg += `<polyline points="${poly}" fill="none" stroke="var(--color-violet-400)" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" />`;
+    for (const p of saCurve) {
+      const cx = sx(p.budget);
+      const cy = sy(getVal(p));
+      const idx = regPoint({
+        key: `sa_${p.budget}`,
+        series: "sa",
+        model_id: "simulated_annealing",
+        budget_param: null,
+        label: `Sim. Annealing (${p.budget.toLocaleString()} ev)`,
+        budget: p.budget,
+        val: getVal(p),
+        qos: p.qos_outage_pct,
+        gain: calcGain(p),
+        sinr: p.mean_sinr_db,
+        p05: p.p05_sinr_db,
+        tp: p.throughput_mbps,
+        color: "var(--color-violet-400)",
+        cx,
+        cy,
+      });
+      const r = p.budget === 2000 ? 6 : 4.3;
+      svg += `<polygon points="${cx.toFixed(1)},${(cy - r).toFixed(1)} ${(cx + r).toFixed(1)},${cy.toFixed(1)} ${cx.toFixed(1)},${(cy + r).toFixed(1)} ${(cx - r).toFixed(1)},${cy.toFixed(1)}" fill="var(--color-violet-400)" stroke="var(--app-surface)" stroke-width="1.4" />`;
+      svg += `<circle class="frontier-hit" data-pidx="${idx}" cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="12" fill="transparent" />`;
+    }
+    callouts.push({ y: sy(getVal(last)), xEnd: sx(last.budget), text: `SA (2k) ${metricCfg.fmt(getVal(last))}`, color: "var(--color-violet-400)", series: "sa" });
+    svg += `</g>`;
+  }
+
+  // 4. Greedy Tilt Search (~73-81 ev) amber triangle
+  if (isVis("greedy") && greedyRow) {
+    svg += `<g class="frontier-series-group" data-fgroup="greedy">`;
+    const cx = sx(greedyRow.n_evaluations);
+    const cy = sy(getVal(greedyRow));
+    const idx = regPoint({
+      key: "greedy_tilt",
+      series: "greedy",
+      model_id: "greedy_tilt",
+      budget_param: null,
+      label: greedyRow.label,
+      budget: greedyRow.n_evaluations,
+      val: getVal(greedyRow),
+      qos: greedyRow.qos_outage_pct,
+      gain: calcGain(greedyRow),
+      sinr: greedyRow.mean_sinr_db,
+      p05: greedyRow.p05_sinr_db,
+      tp: greedyRow.throughput_mbps,
+      color: "var(--color-amber-400)",
+      cx,
+      cy,
+    });
+    svg += `<line x1="${cx.toFixed(1)}" y1="${cy.toFixed(1)}" x2="${cx.toFixed(1)}" y2="${pad.top + plotH}" stroke="var(--color-amber-400)" stroke-opacity="0.32" stroke-dasharray="2 3" />`;
+    svg += `<polygon points="${trianglePoints(cx, cy, 7.6)}" fill="var(--color-amber-400)" stroke="var(--app-surface)" stroke-width="1.5" />`;
+    svg += `<circle class="frontier-hit" data-pidx="${idx}" cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="13" fill="transparent" />`;
+    callouts.push({ y: cy, xEnd: cx, text: `Greedy (${greedyRow.n_evaluations}) ${metricCfg.fmt(getVal(greedyRow))}`, color: "var(--color-amber-400)", series: "greedy" });
+    svg += `</g>`;
+  }
+
+  // 5. PPO v3 (6 -> 200) sky blue curve
+  if (isVis("ppo_v3") && ppoCurve.length) {
+    svg += `<g class="frontier-series-group" data-fgroup="ppo_v3">`;
+    const poly = ppoCurve.map((p) => `${sx(p.budget).toFixed(1)},${sy(getVal(p)).toFixed(1)}`).join(" ");
+    svg += `<polyline points="${poly}" fill="none" stroke="var(--color-sky-400)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />`;
+    for (const p of ppoCurve) {
+      const cx = sx(p.budget);
+      const cy = sy(getVal(p));
+      const isAct = p.budget === D.ppo_budget;
+      const idx = regPoint({
+        key: `ppo_v3_${p.budget}`,
+        series: "ppo_v3",
+        model_id: "ppo_v3",
+        budget_param: p.budget,
+        label: `PPO v3 (${p.budget} ev)`,
+        budget: p.budget,
+        val: getVal(p),
+        qos: p.qos_outage_pct,
+        gain: calcGain(p),
+        sinr: p.mean_sinr_db,
+        p05: p.p05_sinr_db,
+        tp: p.throughput_mbps,
+        color: "var(--color-sky-400)",
+        cx,
+        cy,
+      });
+      if (isAct) {
+        svg += `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="9.5" fill="var(--color-sky-400)" fill-opacity="0.22" stroke="var(--color-sky-400)" stroke-width="1.4" />`;
+      }
+      svg += `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${isAct ? 5.6 : 4}" fill="var(--color-sky-400)" stroke="var(--app-surface)" stroke-width="1.5" />`;
+      svg += `<circle class="frontier-hit" data-pidx="${idx}" cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="13" fill="transparent" />`;
+    }
+    if (activePpoPt) {
+      callouts.push({ y: sy(getVal(activePpoPt)), xEnd: sx(activePpoPt.budget), text: `PPO v3 (${activePpoPt.budget}) ${metricCfg.fmt(getVal(activePpoPt))}`, color: "var(--color-sky-400)", series: "ppo_v3" });
+    }
+    svg += `</g>`;
+  }
+
+  // 6. Hybrid PPO+SA (6 -> 1,030) primary thick emerald curve
+  if (isVis("hybrid") && hybCurve.length) {
+    svg += `<g class="frontier-series-group" data-fgroup="hybrid">`;
+    const poly = hybCurve.map((p) => `${sx(p.budget).toFixed(1)},${sy(getVal(p)).toFixed(1)}`).join(" ");
+    svg += `<polyline points="${poly}" fill="none" stroke="var(--color-emerald-400)" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" />`;
+    for (const p of hybCurve) {
+      const cx = sx(p.budget);
+      const cy = sy(getVal(p));
+      const isAct = p.budget === D.hybrid_budget;
+      const idx = regPoint({
+        key: `hybrid_${p.budget}`,
+        series: "hybrid",
+        model_id: "hybrid",
+        budget_param: p.budget,
+        label: `Hybrid PPO+SA (${p.budget.toLocaleString()} ev)`,
+        budget: p.budget,
+        val: getVal(p),
+        qos: p.qos_outage_pct,
+        gain: calcGain(p),
+        sinr: p.mean_sinr_db,
+        p05: p.p05_sinr_db,
+        tp: p.throughput_mbps,
+        color: "var(--color-emerald-400)",
+        cx,
+        cy,
+      });
+      if (isAct) {
+        svg += `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="10.5" fill="var(--color-emerald-400)" fill-opacity="0.24" stroke="var(--color-emerald-400)" stroke-width="1.6" />`;
+      }
+      svg += `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${isAct ? 6 : 4.2}" fill="var(--color-emerald-400)" stroke="var(--app-surface)" stroke-width="1.6" />`;
+      svg += `<circle class="frontier-hit" data-pidx="${idx}" cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="13" fill="transparent" />`;
+    }
+    if (activeHybPt) {
+      callouts.push({ y: sy(getVal(activeHybPt)), xEnd: sx(activeHybPt.budget), text: `Hybrid (${activeHybPt.budget}) ${metricCfg.fmt(getVal(activeHybPt))}`, color: "var(--color-emerald-400)", series: "hybrid" });
+    }
+    svg += `</g>`;
+  }
+
+  // 7. Single-budget RL policies at 6 evals: PPO v1, PPO v2, SAC v3
+  if (isVis("rl_legacy")) {
+    svg += `<g class="frontier-series-group" data-fgroup="rl_legacy">`;
+    const legacySpecs = [
+      { row: ppoV1, id: "ppo_v1", short: "PPO v1", color: "#94a3b8", shape: "square", dx: -7 },
+      { row: ppoV2, id: "ppo_v2", short: "PPO v2", color: "#22d3ee", shape: "hollow_diamond", dx: 0 },
+      { row: sacV3, id: "sac_v3", short: "SAC v3", color: "#f472b6", shape: "diamond", dx: 7 },
+    ];
+    for (const sp of legacySpecs) {
+      if (!sp.row) continue;
+      const v = getVal(sp.row);
+      const cy = sy(v);
+      const cx = sx(sp.row.n_evaluations) + sp.dx;
+      const idx = regPoint({
+        key: sp.id,
+        series: "rl_legacy",
+        model_id: sp.id,
+        budget_param: null,
+        label: sp.row.label,
+        budget: sp.row.n_evaluations,
+        val: v,
+        qos: sp.row.qos_outage_pct,
+        gain: calcGain(sp.row),
+        sinr: sp.row.mean_sinr_db,
+        p05: sp.row.p05_sinr_db,
+        tp: sp.row.throughput_mbps,
+        color: sp.color,
+        cx,
+        cy,
+      });
+      if (sp.shape === "square") {
+        svg += `<rect x="${(cx - 4.8).toFixed(1)}" y="${(cy - 4.8).toFixed(1)}" width="9.6" height="9.6" rx="1.5" fill="${sp.color}" stroke="var(--app-surface)" stroke-width="1.5" />`;
+      } else if (sp.shape === "hollow_diamond") {
+        svg += `<polygon points="${cx.toFixed(1)},${(cy - 6.2).toFixed(1)} ${(cx + 6.2).toFixed(1)},${cy.toFixed(1)} ${cx.toFixed(1)},${(cy + 6.2).toFixed(1)} ${(cx - 6.2).toFixed(1)},${cy.toFixed(1)}" fill="var(--app-surface)" stroke="${sp.color}" stroke-width="2.4" />`;
+      } else {
+        svg += `<polygon points="${cx.toFixed(1)},${(cy - 6.4).toFixed(1)} ${(cx + 6.4).toFixed(1)},${cy.toFixed(1)} ${cx.toFixed(1)},${(cy + 6.4).toFixed(1)} ${(cx - 6.4).toFixed(1)},${cy.toFixed(1)}" fill="${sp.color}" stroke="var(--app-surface)" stroke-width="1.4" />`;
+      }
+      svg += `<circle class="frontier-hit" data-pidx="${idx}" cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="13" fill="transparent" />`;
+      callouts.push({ y: cy, xEnd: cx, text: `${sp.short} ${metricCfg.fmt(v)}`, color: sp.color, series: "rl_legacy" });
+    }
+    svg += `</g>`;
+  }
+
+  // Right-gutter direct callouts with vertical de-collision solver
+  callouts.sort((a, b) => a.y - b.y);
+  const minGap = 19;
+  const topBound = pad.top + 10;
+  const botBound = pad.top + plotH - 6;
+  for (let i = 0; i < callouts.length; i++) {
+    callouts[i].labelY = Math.max(topBound, Math.min(botBound, callouts[i].y));
+    if (i > 0 && callouts[i].labelY - callouts[i - 1].labelY < minGap) {
+      callouts[i].labelY = callouts[i - 1].labelY + minGap;
     }
   }
-  // Live Hybrid (6..1030)
-  if (D.hybrid_curve.length) {
-    const poly = D.hybrid_curve.map((p) => `${sx(p.budget).toFixed(1)},${sy(p.qos_outage_pct).toFixed(1)}`).join(" ");
-    svg += `<polyline points="${poly}" fill="none" stroke="var(--color-emerald-400)" stroke-width="2.6" />`;
-    for (const p of D.hybrid_curve) {
-      svg += `<circle cx="${sx(p.budget).toFixed(1)}" cy="${sy(p.qos_outage_pct).toFixed(1)}" r="${p.budget === D.hybrid_budget ? 5 : 3.2}" fill="var(--color-emerald-400)" stroke="var(--app-surface)" stroke-width="1.2"><title>Hybrid @ ${p.budget} ev: ${p.qos_outage_pct.toFixed(2)}%</title></circle>`;
+  for (let i = callouts.length - 1; i >= 0; i--) {
+    if (i === callouts.length - 1) callouts[i].labelY = Math.min(callouts[i].labelY, botBound);
+    else if (callouts[i + 1].labelY - callouts[i].labelY < minGap) {
+      callouts[i].labelY = Math.max(topBound, callouts[i + 1].labelY - minGap);
     }
   }
-  svg += `<rect x="${mL}" y="4" width="8" height="8" rx="2" fill="var(--color-sky-400)" /><text x="${mL + 11}" y="11" fill="var(--color-slate-300)" font-size="9.5" font-weight="600">PPO v3 (6→200)</text>`;
-  svg += `<rect x="${mL + 108}" y="4" width="8" height="8" rx="2" fill="var(--color-emerald-400)" /><text x="${mL + 119}" y="11" fill="var(--color-slate-300)" font-size="9.5" font-weight="600">Hybrid (6→1030)</text>`;
-  svg += `<rect x="${mL + 225}" y="4" width="8" height="8" rx="2" fill="var(--color-violet-400)" /><text x="${mL + 236}" y="11" fill="var(--color-slate-300)" font-size="9.5" font-weight="600">SA-2000</text>`;
+
+  const gutterX = pad.left + plotW + 10;
+  for (const c of callouts) {
+    svg += `<g class="frontier-series-group" data-fgroup="${c.series}" pointer-events="none">`;
+    svg += `<line x1="${c.xEnd.toFixed(1)}" y1="${c.y.toFixed(1)}" x2="${gutterX - 3}" y2="${c.labelY.toFixed(1)}" stroke="${c.color}" stroke-opacity="0.35" stroke-width="1" stroke-dasharray="2 2" />`;
+    svg += `<circle cx="${gutterX + 3}" cy="${c.labelY.toFixed(1)}" r="3.2" fill="${c.color}" />`;
+    svg += `<text x="${gutterX + 10}" y="${c.labelY.toFixed(1)}" dominant-baseline="central" fill="var(--color-slate-200)" font-family="var(--font-mono)" font-size="10.2" font-weight="700">${c.text}</text>`;
+    svg += `</g>`;
+  }
+
   svg += `</svg>`;
   dom.benchLiveBudgetSvg.innerHTML = svg;
 
-  // Goal vs Actual Vertical Bar Strip (Pattern 8 right panel)
+  // Bind clickable/hoverable legend pills
+  const applySeriesHighlight = (activeSeries) => {
+    dom.benchLiveBudgetSvg.querySelectorAll(".frontier-series-group").forEach((g) => {
+      g.classList.toggle("is-dimmed", Boolean(activeSeries && g.dataset.fgroup !== activeSeries));
+    });
+  };
+  dom.benchFrontierLegend.querySelectorAll(".frontier-pill").forEach((pill) => {
+    const fkey = pill.dataset.fseries;
+    pill.addEventListener("click", () => {
+      if (state.benchFrontierHidden.has(fkey)) state.benchFrontierHidden.delete(fkey);
+      else state.benchFrontierHidden.add(fkey);
+      renderHeroBudgetFrontier(D);
+    });
+    pill.addEventListener("mouseenter", () => {
+      if (!state.benchFrontierHidden.has(fkey)) applySeriesHighlight(fkey);
+    });
+    pill.addEventListener("mouseleave", () => applySeriesHighlight(null));
+  });
+
+  // Update pinned bottom spotlight readout
+  const renderSpotlight = (pt) => {
+    if (!pt) {
+      dom.benchFrontierSpotlight.innerHTML = `<span class="micro-muted">Hover any point on the chart to inspect metrics · Click to pin</span>`;
+      return;
+    }
+    const gStr = `${pt.gain >= 0 ? "+" : ""}${pt.gain.toFixed(2)} pp`;
+    dom.benchFrontierSpotlight.innerHTML = `
+      <div class="spotlight-left">
+        <span class="swatch-dot" style="background:${pt.color};width:11px;height:11px"></span>
+        <div>
+          <div class="spotlight-title">${pt.label}</div>
+          <div class="micro-muted font-mono">${pt.budget.toLocaleString()} evals · Δ vs No Action: ${gStr}</div>
+        </div>
+      </div>
+      <div class="spotlight-chips">
+        <span class="spotlight-chip">QoS <strong>${pt.qos.toFixed(2)}%</strong></span>
+        <span class="spotlight-chip">SINR <strong>${pt.sinr.toFixed(2)} dB</strong></span>
+        <span class="spotlight-chip">P05 <strong>${pt.p05.toFixed(2)} dB</strong></span>
+        <span class="spotlight-chip">Tp <strong>${pt.tp.toFixed(1)} Mbps</strong></span>
+        <button type="button" id="btn-frontier-load-map" class="btn-primary btn-xs">Load on Live Map →</button>
+      </div>
+    `;
+    document.getElementById("btn-frontier-load-map").addEventListener("click", () => {
+      jumpToLiveMap({
+        model_id: pt.model_id,
+        budget_param: pt.budget_param,
+        label: pt.label,
+      });
+    });
+  };
+
+  const defaultPinned =
+    pointsRegistry.find((p) => p.key === state.benchFrontierPinnedKey) ||
+    pointsRegistry.find((p) => p.key === `hybrid_${D.hybrid_budget}`) ||
+    pointsRegistry.find((p) => p.key === `ppo_v3_${D.ppo_budget}`) ||
+    pointsRegistry[pointsRegistry.length - 1];
+  renderSpotlight(defaultPinned);
+
+  // Interactive hover crosshair & tooltip + click-to-pin
+  const crosshair = document.getElementById("frontier-crosshair");
+  const showTip = (pt, evt) => {
+    if (crosshair) {
+      crosshair.setAttribute("x1", pt.cx.toFixed(1));
+      crosshair.setAttribute("x2", pt.cx.toFixed(1));
+      crosshair.setAttribute("opacity", "0.75");
+    }
+    const gainCol = pt.gain >= 0 ? "var(--color-emerald-400)" : "var(--color-rose-400)";
+    dom.benchFrontierTooltip.innerHTML = `
+      <div class="tt-head">
+        <span class="tt-id" style="color:${pt.color}">${pt.label}</span>
+        <span class="font-mono micro-muted">${pt.budget.toLocaleString()} ev</span>
+      </div>
+      <div class="tt-row"><span class="tt-row-label">QoS Outage</span><strong>${pt.qos.toFixed(2)}%</strong></div>
+      <div class="tt-row"><span class="tt-row-label">Δ vs No Action</span><strong style="color:${gainCol}">${pt.gain >= 0 ? "+" : ""}${pt.gain.toFixed(2)} pp</strong></div>
+      <div class="tt-row"><span class="tt-row-label">Mean / P05 SINR</span><strong>${pt.sinr.toFixed(2)} / ${pt.p05.toFixed(2)} dB</strong></div>
+      <div class="tt-row"><span class="tt-row-label">Throughput</span><strong>${pt.tp.toFixed(1)} Mbps</strong></div>
+    `;
+    dom.benchFrontierTooltip.classList.remove("hidden");
+
+    const stageRect = dom.benchFrontierStage.getBoundingClientRect();
+    const tipW = 262;
+    const tipH = 148;
+    let left = evt.clientX - stageRect.left + 16;
+    let top = evt.clientY - stageRect.top - 24;
+    if (left + tipW > stageRect.width - 8) left = evt.clientX - stageRect.left - tipW - 16;
+    if (left < 8) left = 8;
+    if (top + tipH > stageRect.height - 8) top = stageRect.height - tipH - 8;
+    if (top < 8) top = 8;
+    dom.benchFrontierTooltip.style.left = `${left}px`;
+    dom.benchFrontierTooltip.style.top = `${top}px`;
+  };
+
+  dom.benchLiveBudgetSvg.querySelectorAll(".frontier-hit").forEach((hit) => {
+    const pt = pointsRegistry[Number(hit.dataset.pidx)];
+    if (!pt) return;
+    hit.addEventListener("mouseenter", (e) => showTip(pt, e));
+    hit.addEventListener("mousemove", (e) => showTip(pt, e));
+    hit.addEventListener("mouseleave", () => {
+      if (crosshair) crosshair.setAttribute("opacity", "0");
+      dom.benchFrontierTooltip.classList.add("hidden");
+    });
+    hit.addEventListener("click", () => {
+      state.benchFrontierPinnedKey = pt.key;
+      renderSpotlight(pt);
+    });
+  });
+}
+
+// Pattern 8 (Right 5-col): Goal vs Actual All-Models Bar Comparison
+function renderLiveGoalBars(D) {
+  const saRow = D.methods.find((m) => m.id === "simulated_annealing");
   const targetQos = saRow ? saRow.qos_outage_pct : 10;
-  const barModels = D.methods.filter((m) => m.id !== "no_action" && m.id !== "max_power").slice(0, 8);
+  const barModels = D.methods;
   const maxBarQ = Math.max(35, ...barModels.map((m) => m.qos_outage_pct));
   const targetBottomPct = Math.min(92, Math.max(8, (targetQos / maxBarQ) * 100));
 
+  const meetingTarget = barModels.filter((m) => m.id !== "no_action" && m.qos_outage_pct <= targetQos + 0.5).length;
+  const fastRlModels = barModels.filter((m) => m.n_evaluations <= 100 && (m.model_id.startsWith("ppo") || m.model_id === "sac_v3"));
+  const bestFastRl = [...fastRlModels].sort((a, b) => a.qos_outage_pct - b.qos_outage_pct)[0];
+
+  const shortTag = (m) => {
+    if (m.id === "no_action") return "NoAct";
+    if (m.id === "max_power") return "MaxP";
+    if (m.id === "greedy_tilt") return "Grdy";
+    if (m.id === "ppo_v1") return "Pv1";
+    if (m.id === "ppo_v2") return "Pv2";
+    if (m.id === "sac_v3") return "SAC";
+    if (m.model_id === "ppo_v3") return `P${m.budget_param || m.n_evaluations}`;
+    if (m.model_id === "hybrid") return `H${m.budget_param || m.n_evaluations}`;
+    if (m.id === "random_search") return "RS2k";
+    if (m.id === "simulated_annealing") return "SA2k";
+    return m.id.slice(0, 4);
+  };
+
+  const barColor = (m) => {
+    if (m.id === "no_action") return "var(--color-slate-500)";
+    if (m.id === "max_power") return "var(--color-rose-400)";
+    if (m.qos_outage_pct <= targetQos + 0.5) return "var(--color-emerald-500)";
+    if (m.model_id === "ppo_v3") return "var(--color-sky-400)";
+    return "var(--color-brand-500)";
+  };
+
   dom.benchGoalBars.innerHTML = `
+    <div class="goal-summary-row">
+      <div class="qi-tile">
+        <div class="qi-lbl">Beating / Matching SA-2000</div>
+        <div class="qi-val font-mono" style="color:var(--color-emerald-400)">${meetingTarget} / ${Math.max(1, barModels.length - 1)}</div>
+      </div>
+      <div class="qi-tile">
+        <div class="qi-lbl">Best Fast RL (≤100 ev)</div>
+        <div class="qi-val font-mono">${bestFastRl ? `${bestFastRl.qos_outage_pct.toFixed(1)}%` : "--"}</div>
+      </div>
+    </div>
     <div class="inset-head" style="margin-bottom:0">
-      <span class="sb-mini-label">QoS Outage vs. SA-2000 Target (Lower = Better)</span>
-      <span class="font-mono micro-muted">Target ${targetQos.toFixed(1)}%</span>
+      <span class="sb-mini-label">All ${barModels.length} Controllers · QoS Outage %</span>
+      <span class="font-mono micro-muted">Click bar → Live Map</span>
     </div>
     <div class="goal-bars-strip">
       <div class="goal-ref-line" style="bottom:${targetBottomPct.toFixed(1)}%">
@@ -2665,19 +3272,23 @@ function renderLiveBudgetAndGoal(D) {
       </div>
       ${barModels
         .map((m) => {
-          const hPct = Math.max(8, Math.min(100, (m.qos_outage_pct / maxBarQ) * 100));
-          const met = m.qos_outage_pct <= targetQos + 0.5;
-          const col = met ? "var(--color-emerald-500)" : "var(--color-brand-500)";
-          const tag = m.id === "simulated_annealing" ? "SA2k" : m.id === "random_search" ? "RS2k" : m.id === "greedy_tilt" ? "Grdy" : m.id.replace("ppo_v", "P").replace("sac_v3", "SAC").replace("hybrid_", "H").replace("_", "");
+          const hPct = Math.max(6, Math.min(100, (m.qos_outage_pct / maxBarQ) * 100));
           return `
-            <div class="goal-bar-col" title="${m.label}: ${m.qos_outage_pct.toFixed(2)}% QoS outage">
-              <div class="goal-bar-rect" style="height:${hPct.toFixed(1)}%;background:${col}"></div>
-              <span class="goal-bar-lbl">${tag}</span>
+            <div class="goal-bar-col" data-mid="${m.id}" title="${m.label}: ${m.qos_outage_pct.toFixed(2)}% QoS outage (${m.n_evaluations} evals)">
+              <span class="goal-bar-val">${m.qos_outage_pct.toFixed(0)}%</span>
+              <div class="goal-bar-rect" style="height:${hPct.toFixed(1)}%;background:${barColor(m)}"></div>
+              <span class="goal-bar-lbl">${shortTag(m)}</span>
             </div>`;
         })
         .join("")}
     </div>
   `;
+  dom.benchGoalBars.querySelectorAll(".goal-bar-col").forEach((col) => {
+    col.addEventListener("click", () => {
+      const m = barModels.find((row) => row.id === col.dataset.mid);
+      if (m) jumpToLiveMap(m);
+    });
+  });
 }
 
 // Pattern 7: 9-Cell x All Controllers Intensity Heatmap Matrix

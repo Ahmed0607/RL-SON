@@ -257,10 +257,17 @@ def test_live_benchmarks_endpoint() -> None:
     assert [pt["budget"] for pt in d["ppo_curve"]] == [6, 26, 51, 101, 200]
     assert len(d["hybrid_curve"]) == 7
     assert [pt["budget"] for pt in d["hybrid_curve"]] == [6, 26, 51, 96, 206, 506, 1030]
+    expected_classical_cp = [1, 6, 10, 26, 51, 100, 206, 506, 1030, 2000]
+    assert [pt["budget"] for pt in d["random_curve"]] == expected_classical_cp
+    assert [pt["budget"] for pt in d["sa_curve"]] == expected_classical_cp
+    assert d["random_curve"][-1]["qos_outage_pct"] <= d["random_curve"][0]["qos_outage_pct"]
+    assert d["sa_curve"][-1]["qos_outage_pct"] <= d["sa_curve"][0]["qos_outage_pct"]
     assert len(d["waterfall"]) >= 5
 
     ids = {m["id"] for m in d["methods"]}
     assert {"no_action", "max_power", "greedy_tilt", "ppo_v3_6", "ppo_v3_200", "hybrid_206", "hybrid_1030", "random_search", "simulated_annealing"}.issubset(ids)
+    sa_row = next(m for m in d["methods"] if m["id"] == "simulated_annealing")
+    assert d["sa_curve"][-1]["qos_outage_pct"] == sa_row["qos_outage_pct"]
     for m in d["methods"]:
         assert len(m["cell_qos_ratios"]) == 9
         assert len(m["cell_mean_sinr_db"]) == 9
