@@ -164,7 +164,26 @@
               <div class="seed-pills" id="seed-pills"></div>
             </div>
 
-            <!-- Hybrid Budget Slider (6 -> 26 -> 51 -> 96 -> 206) -->
+            <!-- PPO v3 Multi-Rollout Budget Slider (6 -> 26 -> 51 -> 101 -> 200) -->
+            <div id="ppo-budget-box" class="subcontrol-box hidden">
+              <div class="subcontrol-header">
+                <span class="mini-label">PPO v3 Eval Budget</span>
+                <span id="ppo-budget-readout" class="mono-accent">6 evals</span>
+              </div>
+              <input
+                id="ppo-slider"
+                type="range"
+                min="0"
+                max="4"
+                step="1"
+                value="0"
+                aria-label="PPO v3 evaluation budget"
+              />
+              <div class="slider-ticks" id="ppo-ticks"></div>
+              <div class="hybrid-mini-curve" id="ppo-mini-curve"></div>
+            </div>
+
+            <!-- Hybrid Budget Slider (6 -> 26 -> 51 -> 96 -> 206 -> 506 -> 1030) -->
             <div id="hybrid-budget-box" class="subcontrol-box hidden">
               <div class="subcontrol-header">
                 <span class="mini-label">SA Refinement Budget</span>
@@ -174,13 +193,13 @@
                 id="hybrid-slider"
                 type="range"
                 min="0"
-                max="4"
+                max="6"
                 step="1"
                 value="4"
                 aria-label="Hybrid evaluation budget"
               />
               <div class="slider-ticks" id="hybrid-ticks"></div>
-              <div class="hybrid-mini-curve" id="hybrid-mini-curve"></div>
+              <div class="hybrid-mini-curve hybrid-curve-7" id="hybrid-mini-curve"></div>
             </div>
 
             <!-- Honest Engineering Insight Card -->

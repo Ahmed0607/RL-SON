@@ -35,7 +35,8 @@ const state = {
   ueDensityPct: 100,
   modelId: "ppo_v3",
   agentSeed: 42,
-  hybridBudgetIndex: 4, // 206
+  ppoBudgetIndex: 0, // index into [6, 26, 51, 101, 200] -> 6
+  hybridBudgetIndex: 4, // index into [6, 26, 51, 96, 206, 506, 1030] -> 206
   ppoStep: null, // null = Best-of-5, or 0..5
   ppoPlayTimer: null,
   manualTilts: Array(9).fill(10.0),
@@ -85,6 +86,11 @@ const dom = {
   evalPill: document.getElementById("eval-pill"),
   seedPickerBox: document.getElementById("seed-picker-box"),
   seedPills: document.getElementById("seed-pills"),
+  ppoBudgetBox: document.getElementById("ppo-budget-box"),
+  ppoSlider: document.getElementById("ppo-slider"),
+  ppoBudgetReadout: document.getElementById("ppo-budget-readout"),
+  ppoTicks: document.getElementById("ppo-ticks"),
+  ppoMiniCurve: document.getElementById("ppo-mini-curve"),
   hybridBudgetBox: document.getElementById("hybrid-budget-box"),
   hybridSlider: document.getElementById("hybrid-slider"),
   hybridBudgetReadout: document.getElementById("hybrid-budget-readout"),
@@ -463,6 +469,7 @@ async function init() {
   buildModelSwitcher();
   populateDiffSelects();
   buildSeedPills();
+  buildPpoTicks();
   buildHybridTicks();
   drawGridInto(document.getElementById("layer-grid"));
   ensureMapScaffold(dom.rfMapLeft, "left");
@@ -550,7 +557,7 @@ function buildModelSwitcher() {
       btn.className = "model-btn";
       btn.dataset.modelId = m.id;
       btn.disabled = !m.available;
-      const evalTxt = m.id === "manual" ? "manual" : m.supports_budget ? "6–206" : `${m.default_evals.toLocaleString()} ev`;
+      const evalTxt = m.id === "manual" ? "manual" : m.supports_budget ? "6–1030" : m.supports_ppo_budget ? "6–200" : `${m.default_evals.toLocaleString()} ev`;
       btn.innerHTML = `<span class="model-btn-name">${m.name}</span><span class="model-btn-badge">${evalTxt}</span>`;
       btn.addEventListener("click", () => selectModel(m.id));
       wrap.appendChild(btn);
@@ -602,6 +609,35 @@ function buildSeedPills() {
   }
 }
 
+function buildPpoTicks() {
+  const budgets = state.meta.ppo_budgets;
+  dom.ppoSlider.min = "0";
+  dom.ppoSlider.max = String(budgets.length - 1);
+  dom.ppoSlider.value = String(state.ppoBudgetIndex);
+  dom.ppoTicks.innerHTML = "";
+  budgets.forEach((b, idx) => {
+    const span = document.createElement("span");
+    span.className = `slider-tick${idx === state.ppoBudgetIndex ? " active" : ""}`;
+    span.textContent = `${b}`;
+    span.addEventListener("click", () => {
+      stopPpoPlay();
+      state.ppoBudgetIndex = idx;
+      state.ppoStep = null;
+      dom.ppoSlider.value = String(idx);
+      syncPpoSliderUI();
+      runActiveMode();
+    });
+    dom.ppoTicks.appendChild(span);
+  });
+  syncPpoSliderUI();
+}
+
+function syncPpoSliderUI() {
+  const activeBudget = state.meta.ppo_budgets[state.ppoBudgetIndex];
+  dom.ppoBudgetReadout.textContent = `${activeBudget} evals`;
+  dom.ppoTicks.querySelectorAll(".slider-tick").forEach((el, idx) => el.classList.toggle("active", idx === state.ppoBudgetIndex));
+}
+
 function buildHybridTicks() {
   const budgets = state.meta.hybrid_budgets;
   dom.hybridSlider.min = "0";
@@ -635,6 +671,7 @@ function syncModelControls() {
     btn.classList.toggle("active", btn.dataset.modelId === state.modelId);
   });
   dom.seedPickerBox.classList.toggle("hidden", !activeMeta?.supports_seed);
+  dom.ppoBudgetBox.classList.toggle("hidden", !activeMeta?.supports_ppo_budget);
   dom.hybridBudgetBox.classList.toggle("hidden", !activeMeta?.supports_budget);
   dom.modelInsightText.textContent = activeMeta?.summary || "";
 
@@ -778,6 +815,15 @@ function bindEvents() {
       syncConditionButtons();
       runActiveMode();
     });
+  });
+
+  // PPO v3 budget slider
+  dom.ppoSlider.addEventListener("input", () => {
+    stopPpoPlay();
+    state.ppoBudgetIndex = Number(dom.ppoSlider.value);
+    state.ppoStep = null;
+    syncPpoSliderUI();
+    runActiveMode();
   });
 
   // Hybrid slider
@@ -972,6 +1018,7 @@ function buildSimPayload(overrides = {}) {
     cell_states: state.cellStates,
     model_id: state.modelId,
     agent_seed: state.agentSeed,
+    ppo_budget: state.meta.ppo_budgets[state.ppoBudgetIndex],
     hybrid_budget: state.meta.hybrid_budgets[state.hybridBudgetIndex],
     partial_drop_db: 20.0,
     manual_tilts: state.manualTilts,
@@ -1005,11 +1052,16 @@ async function runActiveMode() {
 
 async function runSimulation() {
   const reqId = ++state.requestSeq;
-  const slowModels = new Set(["random_search", "simulated_annealing", "hybrid"]);
+  const slowModels = new Set(["random_search", "simulated_annealing", "hybrid", "ppo_v3"]);
   let timer = null;
   if (slowModels.has(state.modelId)) {
     timer = setTimeout(() => {
-      dom.loadingText.textContent = state.modelId === "hybrid" ? "Running PPO v3 + SA…" : "Evaluating 2,000 configs…";
+      dom.loadingText.textContent =
+        state.modelId === "hybrid"
+          ? "Running PPO v3 + SA (up to 1,030 evals)…"
+          : state.modelId === "ppo_v3"
+            ? "Running PPO v3 multi-rollout (up to 200 evals)…"
+            : "Evaluating 2,000 configs…";
       dom.mapLoading.classList.remove("hidden");
     }, 120);
   }
@@ -1058,6 +1110,7 @@ function renderAll() {
   renderCurrentMaps();
   renderDetectorDiagnostics();
   renderKPIs();
+  renderPpoMiniCurve();
   renderHybridMiniCurve();
   renderPpoTrace();
   renderRfCellsPanel();
@@ -1236,6 +1289,27 @@ function renderKPIs() {
   dom.kpiRlfAfter.textContent = `${a.rlf_pct.toFixed(2)}%`;
 }
 
+function renderPpoMiniCurve() {
+  const curve = state.simData?.ppo_curve;
+  if (!curve || state.modelId !== "ppo_v3") { dom.ppoMiniCurve.innerHTML = ""; return; }
+  const activeBudget = state.meta.ppo_budgets[state.ppoBudgetIndex];
+  dom.ppoMiniCurve.innerHTML = "";
+  curve.forEach((pt, idx) => {
+    const div = document.createElement("div");
+    div.className = `curve-chip${pt.budget === activeBudget ? " active" : ""}`;
+    div.innerHTML = `<span class="cc-b">${pt.budget}ev</span><span class="cc-v">${pt.qos_outage_pct.toFixed(1)}%</span>`;
+    div.addEventListener("click", () => {
+      stopPpoPlay();
+      state.ppoBudgetIndex = idx;
+      state.ppoStep = null;
+      dom.ppoSlider.value = String(idx);
+      syncPpoSliderUI();
+      runActiveMode();
+    });
+    dom.ppoMiniCurve.appendChild(div);
+  });
+}
+
 function renderHybridMiniCurve() {
   const curve = state.simData?.hybrid_curve;
   if (!curve || state.modelId !== "hybrid") { dom.hybridMiniCurve.innerHTML = ""; return; }
@@ -1257,7 +1331,8 @@ function renderHybridMiniCurve() {
 
 function renderPpoTrace() {
   const trace = state.simData?.ppo_trace;
-  if (!trace || state.modelId !== "ppo_v3") {
+  const activeBudget = state.meta.ppo_budgets[state.ppoBudgetIndex];
+  if (!trace || state.modelId !== "ppo_v3" || activeBudget !== 6) {
     dom.ppoTraceBox.classList.add("hidden");
     return;
   }

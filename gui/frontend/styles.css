@@ -599,12 +599,13 @@ code {
 }
 .seed-pill.active { background: var(--accent); border-color: var(--accent); color: #ffffff; }
 
-#hybrid-slider { width: 100%; accent-color: var(--accent); cursor: pointer; margin: 3px 0; }
-.slider-ticks { display: flex; justify-content: space-between; font-family: var(--font-mono); font-size: 10px; color: var(--text-muted); }
-.slider-tick { cursor: pointer; padding: 1px 3px; border-radius: 4px; }
+#hybrid-slider, #ppo-slider { width: 100%; accent-color: var(--accent); cursor: pointer; margin: 3px 0; }
+.slider-ticks { display: flex; justify-content: space-between; font-family: var(--font-mono); font-size: 9.5px; color: var(--text-muted); }
+.slider-tick { cursor: pointer; padding: 1px 2px; border-radius: 4px; }
 .slider-tick.active { color: var(--accent); font-weight: 700; background: var(--accent-soft); }
 
-.hybrid-mini-curve { margin-top: 6px; display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; }
+.hybrid-mini-curve { margin-top: 6px; display: grid; grid-template-columns: repeat(5, 1fr); gap: 3px; }
+.hybrid-mini-curve.hybrid-curve-7 { grid-template-columns: repeat(4, 1fr); }
 .curve-chip {
   padding: 4px 2px;
   border-radius: 5px;

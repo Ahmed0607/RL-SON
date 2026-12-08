@@ -41,7 +41,8 @@ class SimulateRequest(BaseModel):
     )
     model_id: ModelName = Field(default="no_action")
     agent_seed: int = Field(default=42)
-    hybrid_budget: int = Field(default=206)
+    ppo_budget: int = Field(default=6, ge=6, le=200)
+    hybrid_budget: int = Field(default=206, ge=6, le=1030)
     partial_drop_db: float = Field(default=20.0, ge=1.0, le=40.0)
     manual_tilts: list[float] | None = Field(default=None, min_length=9, max_length=9)
     manual_powers: list[float] | None = Field(default=None, min_length=9, max_length=9)
@@ -88,6 +89,7 @@ def run_simulation(req: SimulateRequest) -> dict:
             cell_states=list(req.cell_states),
             model_id=req.model_id,
             agent_seed=req.agent_seed,
+            ppo_budget=req.ppo_budget,
             hybrid_budget=req.hybrid_budget,
             partial_drop_db=req.partial_drop_db,
             manual_tilts=req.manual_tilts,
