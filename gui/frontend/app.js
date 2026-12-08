@@ -1,13 +1,7 @@
 /**
- * 5G Self-Healing SON — Interactive NOC Visualizer v2
- * Features:
- *  - Interactive 3-site × 3-sector SVG RF Map (click-to-fail, wedges, handover beams, overlays, hover)
- *  - Works on BOTH Outage AND Healthy networks
- *  - 4-Step Story Mode + Live Detector v3 Closed-Loop (Oracle vs Detector mask, noise, UE density)
- *  - PPO v3 Step-by-Step Rollout Scrubber & Play Animation (S0..S5 + Best-of-5)
- *  - Manual Sandbox ("Beat the AI") — individual per-cell Tilt & Tx Power sliders
- *  - Side-by-Side Diff Mode — compare any two controllers live on synchronized maps
- *  - Frozen Benchmark Explorer tab — live read-only charts from results/tables/final_*.csv
+ * RL·SON — 5G Self-Healing SON Interactive NOC Workspace
+ * Strictly implements Obsidian Flat Bento + 5-Palette × 2-Mode Theme Engine
+ * with zero third-party chart libraries and 100% preserved simulation features.
  */
 
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -18,10 +12,161 @@ const CELL_COLORS = [
   "#fb923c", "#ea580c", "#fdba74", // Site 2
 ];
 
+// 5 Curated Palettes from Spec Section 3.2 & 5.4
+const PALETTES = [
+  {
+    id: "monochrome",
+    name: "Monochrome",
+    desc: "Flat Swiss Studio · Zero Glow",
+    dark: { bg: "#09090b", surf: "#0e0e11", elev: "#141418", brand: "#ffffff" },
+    light: { bg: "#fafafa", surf: "#ffffff", elev: "#f4f4f5", brand: "#09090b" },
+  },
+  {
+    id: "emerald",
+    name: "Luminous Emerald",
+    desc: "Mint-Jade & Glass Depth",
+    dark: { bg: "#090a0d", surf: "#111318", elev: "#171a22", brand: "#10b981" },
+    light: { bg: "#f5f6f8", surf: "#ffffff", elev: "#f8f9fb", brand: "#10b981" },
+  },
+  {
+    id: "cobalt",
+    name: "Cobalt Studio",
+    desc: "Deep Slate & Royal Blue",
+    dark: { bg: "#080b12", surf: "#0e131f", elev: "#141b2b", brand: "#3b82f6" },
+    light: { bg: "#f5f7fc", surf: "#ffffff", elev: "#eef2fa", brand: "#2563eb" },
+  },
+  {
+    id: "terracotta",
+    name: "Warm Espresso",
+    desc: "Stone & Burnt Copper",
+    dark: { bg: "#0e0b09", surf: "#16120f", elev: "#1f1915", brand: "#e07232" },
+    light: { bg: "#faf7f2", surf: "#ffffff", elev: "#f3ede4", brand: "#c2571a" },
+  },
+  {
+    id: "crimson",
+    name: "Midnight Crimson",
+    desc: "Editorial Obsidian & Ruby",
+    dark: { bg: "#0a090b", surf: "#110f13", elev: "#18151b", brand: "#f43f5e" },
+    light: { bg: "#faf9fb", surf: "#ffffff", elev: "#f4f1f6", brand: "#e11d48" },
+  },
+];
+
+// Lightweight English / Arabic (Zain RTL) dictionary
+const I18N = {
+  en: {
+    brandCaption: "5G Self-Healing SON",
+    tabNoc: "Live NOC",
+    tabBench: "Benchmarks",
+    secFault: "1. Fault Scenario",
+    btnReset: "Reset",
+    presetHealthy: "Healthy",
+    presetSingle: "Single",
+    presetSite: "Full Site",
+    presetDouble: "Double",
+    presetPartial: "−20 dB",
+    lblMapClick: "Map Click",
+    secDetector: "2. Detector v3 & RF Env",
+    lblMask: "Mask",
+    lblNoise: "Noise",
+    lblDensity: "UEs",
+    secController: "3. Healing Controller",
+    lblSeed: "Agent Seed",
+    lblNote: "RF Engineering Note",
+    st1: "Healthy",
+    st2: "Outage",
+    st3: "Detect",
+    st4: "Self-Heal",
+    btnNext: "Next →",
+    lblLayout: "Layout",
+    lblLive: "Live",
+    pulseController: "Controller",
+    pulseFault: "Scenario",
+    lblHealthScore: "QoS Health",
+    kpiQos: "QoS Outage %",
+    kpiRescued: "Rescued UEs",
+    kpiSinr: "Mean SINR",
+    kpiTp: "Total Throughput",
+    mapTitle: "5G Urban RF Topography & Sector Beams",
+    modeSingle: "Single Map",
+    modeDiff: "Side-by-Side Diff",
+    gaugeTitle: "QoS Coverage Index",
+    allocTitle: "UE State Breakdown",
+    rfDeckTitle: "9-Cell Antenna Tilt & Transmit Power Deck",
+    benchTitle: "Frozen Benchmarks",
+  },
+  ar: {
+    brandCaption: "شبكة 5G ذاتية المعالجة",
+    tabNoc: "غرفة العمليات",
+    tabBench: "المقارنات المرجعية",
+    secFault: "١. سيناريو العطل",
+    btnReset: "إعادة ضبط",
+    presetHealthy: "سليم",
+    presetSingle: "قطاع مفرد",
+    presetSite: "موقع كامل",
+    presetDouble: "عطل مزدوج",
+    presetPartial: "هبوط −20 dB",
+    lblMapClick: "نقرة الخريطة",
+    secDetector: "٢. كاشف الأعطال والبيئة",
+    lblMask: "القناع",
+    lblNoise: "الضوضاء",
+    lblDensity: "المستخدمون",
+    secController: "٣. وحدة التحكم بالمعالجة",
+    lblSeed: "بذرة النموذج",
+    lblNote: "ملاحظة هندسية",
+    st1: "سليم",
+    st2: "عطل",
+    st3: "كشف",
+    st4: "معالجة",
+    btnNext: "التالي ←",
+    lblLayout: "التوزيع",
+    lblLive: "مباشر",
+    pulseController: "المتحكم",
+    pulseFault: "السيناريو",
+    lblHealthScore: "جودة التغطية",
+    kpiQos: "نسبة انقطاع QoS",
+    kpiRescued: "مستخدمون مُنقَذون",
+    kpiSinr: "متوسط SINR",
+    kpiTp: "معدل نقل البيانات",
+    mapTitle: "خريطة التغطية والأشعة الراديوية لشبكة 5G",
+    modeSingle: "خريطة واحدة",
+    modeDiff: "مقارنة جنباً لجنب",
+    gaugeTitle: "مؤشر تغطية QoS",
+    allocTitle: "توزيع حالة المستخدمين",
+    rfDeckTitle: "لوحة ميل الهوائي وقدرة الإرسال (٩ خلايا)",
+    benchTitle: "النتائج المرجعية المعتمدة",
+  },
+};
+
+function loadPref(key, fallback) {
+  try {
+    const v = localStorage.getItem(key);
+    return v !== null ? v : fallback;
+  } catch {
+    return fallback;
+  }
+}
+function savePref(key, val) {
+  try {
+    localStorage.setItem(key, String(val));
+  } catch {
+    /* ignore */
+  }
+}
+
 const state = {
+  // Appearance & Shell
+  palette: loadPref("son.palette", "monochrome"),
+  theme: loadPref("son.theme", "dark"),
+  fontScale: loadPref("son.fontScale", "default"),
+  lang: loadPref("son.lang", "en"),
+  reduceMotion: loadPref("son.reduceMotion", "false") === "true",
+  sidebarCollapsed: false,
+  mobileMenuOpen: false,
+
+  // Simulation
   meta: null,
-  activeTab: "noc", // noc | benchmarks
-  storyStep: 4, // 1..4
+  activeTab: "noc",
+  storyStep: 4,
   layoutSeed: 201,
   cellStates: [
     "healthy", "failed", "healthy",
@@ -30,24 +175,25 @@ const state = {
   ],
   preset: "single_cell",
   clickMode: "toggle_fail",
-  maskSource: "oracle", // oracle | detector_v3
+  maskSource: "oracle",
   noiseDb: 1.5,
   ueDensityPct: 100,
   modelId: "ppo_v3",
   agentSeed: 42,
-  ppoBudgetIndex: 0, // index into [6, 26, 51, 101, 200] -> 6
-  hybridBudgetIndex: 4, // index into [6, 26, 51, 96, 206, 506, 1030] -> 206
-  ppoStep: null, // null = Best-of-5, or 0..5
+  ppoBudgetIndex: 0, // [6, 26, 51, 101, 200] -> 6
+  hybridBudgetIndex: 4, // [6, 26, 51, 96, 206, 506, 1030] -> 206
+  ppoStep: null,
   ppoPlayTimer: null,
   manualTilts: Array(9).fill(10.0),
   manualPowers: Array(9).fill(40.0),
-  mapMode: "single", // single | diff
+  mapMode: "single",
   diffLeftModel: "no_action",
   diffRightModel: "ppo_v3",
   overlay: "status",
   showBeams: true,
   showWedges: true,
   showLabels: true,
+  showRings: true,
   peekingBefore: false,
   highlightedCell: null,
   simData: null,
@@ -60,7 +206,13 @@ const state = {
 };
 
 const dom = {
-  mainTabs: document.querySelectorAll(".main-tab"),
+  appRoot: document.getElementById("app-root"),
+  sidebar: document.getElementById("sidebar"),
+  sidebarScrim: document.getElementById("sidebar-scrim"),
+  btnSidebarCollapse: document.getElementById("btn-sidebar-collapse"),
+  btnSidebarExpand: document.getElementById("btn-sidebar-expand"),
+  btnMobileMenu: document.getElementById("btn-mobile-menu"),
+  wsPillBtns: document.querySelectorAll(".ws-pill-btn"),
   viewNoc: document.getElementById("view-noc"),
   viewBenchmarks: document.getElementById("view-benchmarks"),
   layoutPickerWrap: document.getElementById("layout-picker-wrap"),
@@ -68,7 +220,21 @@ const dom = {
   layoutSplitBadge: document.getElementById("layout-split-badge"),
   themeToggle: document.getElementById("theme-toggle"),
   themeIcon: document.getElementById("theme-icon"),
-  themeLabel: document.getElementById("theme-label"),
+  sbThemeName: document.getElementById("sb-theme-name"),
+  btnOpenSettings: document.getElementById("btn-open-settings"),
+  btnOpenSettingsSb: document.getElementById("btn-open-settings-sb"),
+  settingsModal: document.getElementById("settings-modal"),
+  btnCloseSettings: document.getElementById("btn-close-settings"),
+  settingsRailBtns: document.querySelectorAll(".settings-rail-btn"),
+  settingsPaneTitle: document.getElementById("settings-pane-title"),
+  settingsPaneAppearance: document.getElementById("settings-pane-appearance"),
+  settingsPaneAccessibility: document.getElementById("settings-pane-accessibility"),
+  settingsModeGroup: document.getElementById("settings-mode-group"),
+  palettePreviewGrid: document.getElementById("palette-preview-grid"),
+  fontScaleGroup: document.getElementById("font-scale-group"),
+  langGroup: document.getElementById("lang-group"),
+  btnReduceMotion: document.getElementById("btn-reduce-motion"),
+
   storySteps: document.getElementById("story-steps"),
   btnStoryNext: document.getElementById("btn-story-next"),
   healthyOptBadge: document.getElementById("healthy-opt-badge"),
@@ -97,18 +263,38 @@ const dom = {
   hybridTicks: document.getElementById("hybrid-ticks"),
   hybridMiniCurve: document.getElementById("hybrid-mini-curve"),
   modelInsightText: document.getElementById("model-insight-text"),
+
+  pulseModel: document.getElementById("pulse-model"),
+  pulseScenario: document.getElementById("pulse-scenario"),
+  pulseUes: document.getElementById("pulse-ues"),
+  pulseMaskSrc: document.getElementById("pulse-mask-src"),
+  healthTicks: document.getElementById("health-ticks"),
+  healthScoreVal: document.getElementById("health-score-val"),
+
   mapModeGroup: document.getElementById("map-mode-group"),
   overlayGroup: document.getElementById("overlay-group"),
   toggleBeams: document.getElementById("toggle-beams"),
   toggleWedges: document.getElementById("toggle-wedges"),
   toggleLabels: document.getElementById("toggle-labels"),
+  toggleRings: document.getElementById("toggle-rings"),
   btnPeekBefore: document.getElementById("btn-peek-before"),
   peekBanner: document.getElementById("peek-banner"),
+  mapSingleLayout: document.getElementById("map-single-layout"),
   mapStage: document.getElementById("map-stage"),
   rfMap: document.getElementById("rf-map"),
   mapLoading: document.getElementById("map-loading"),
   loadingText: document.getElementById("loading-text"),
   ueTooltip: document.getElementById("ue-tooltip"),
+
+  qosGaugeSvg: document.getElementById("qos-gauge-svg"),
+  gaugeTargetTag: document.getElementById("gauge-target-tag"),
+  gaugePctVal: document.getElementById("gauge-pct-val"),
+  gaugeServedCount: document.getElementById("gauge-served-count"),
+  gaugeStatusSummary: document.getElementById("gauge-status-summary"),
+  gaugeDeltaPill: document.getElementById("gauge-delta-pill"),
+  allocTotalTag: document.getElementById("alloc-total-tag"),
+  ueAllocGrid: document.getElementById("ue-alloc-grid"),
+
   diffStage: document.getElementById("diff-stage"),
   diffLeftSelect: document.getElementById("diff-left-select"),
   diffRightSelect: document.getElementById("diff-right-select"),
@@ -119,6 +305,7 @@ const dom = {
   diffLoading: document.getElementById("diff-loading"),
   diffTooltip: document.getElementById("diff-tooltip"),
   mapFooter: document.getElementById("map-footer"),
+
   computeBadge: document.getElementById("compute-badge"),
   kpiQosAfter: document.getElementById("kpi-qos-after"),
   kpiQosDelta: document.getElementById("kpi-qos-delta"),
@@ -130,25 +317,26 @@ const dom = {
   kpiHandovers: document.getElementById("kpi-handovers"),
   kpiSinrAfter: document.getElementById("kpi-sinr-after"),
   kpiSinrDelta: document.getElementById("kpi-sinr-delta"),
-  kpiSinrBefore: document.getElementById("kpi-sinr-before"),
   kpiP05After: document.getElementById("kpi-p05-after"),
   kpiP05Delta: document.getElementById("kpi-p05-delta"),
-  kpiP05Before: document.getElementById("kpi-p05-before"),
   kpiTpAfter: document.getElementById("kpi-tp-after"),
   kpiTpDelta: document.getElementById("kpi-tp-delta"),
-  kpiTpBefore: document.getElementById("kpi-tp-before"),
+  kpiEvalsCorner: document.getElementById("kpi-evals-corner"),
   kpiEvals: document.getElementById("kpi-evals"),
   kpiRlfAfter: document.getElementById("kpi-rlf-after"),
+
   ppoTraceBox: document.getElementById("ppo-trace-box"),
   ppoTraceSteps: document.getElementById("ppo-trace-steps"),
   btnPpoPlay: document.getElementById("btn-ppo-play"),
   btnPpoBest: document.getElementById("btn-ppo-best"),
+
   btnToggleManual: document.getElementById("btn-toggle-manual"),
   manualToolbar: document.getElementById("manual-toolbar"),
   btnManualReset: document.getElementById("btn-manual-reset"),
   btnManualFromPpo: document.getElementById("btn-manual-from-ppo"),
   btnManualVsAi: document.getElementById("btn-manual-vs-ai"),
   rfCellsList: document.getElementById("rf-cells-list"),
+
   benchOutageToggle: document.getElementById("bench-outage-toggle"),
   chartComparison: document.getElementById("chart-comparison"),
   tableBootstrap: document.getElementById("table-bootstrap"),
@@ -162,6 +350,7 @@ const dom = {
   figModalTitle: document.getElementById("fig-modal-title"),
   figModalImg: document.getElementById("fig-modal-img"),
   figModalClose: document.getElementById("fig-modal-close"),
+  toastStack: document.getElementById("toast-stack"),
 };
 
 const mapX = (x) => x;
@@ -176,13 +365,121 @@ function svgEl(tag, attrs = {}) {
 }
 
 // ============================================================================
-// Colormaps & SVG Geometry Helpers
+// Theme, Palette, RTL & Sidebar Transform Controller (Spec Sections 3 & 8)
+// ============================================================================
+function applyPreferences() {
+  const root = document.documentElement;
+  root.dataset.theme = state.theme;
+  root.dataset.palette = state.palette;
+  root.dataset.fontScale = state.fontScale;
+  root.dataset.reduceMotion = String(state.reduceMotion);
+  root.lang = state.lang;
+  root.dataset.lang = state.lang;
+  root.dir = state.lang === "ar" ? "rtl" : "ltr";
+
+  root.classList.toggle("dark", state.theme === "dark");
+  root.classList.toggle("light", state.theme === "light");
+
+  savePref("son.palette", state.palette);
+  savePref("son.theme", state.theme);
+  savePref("son.fontScale", state.fontScale);
+  savePref("son.lang", state.lang);
+  savePref("son.reduceMotion", String(state.reduceMotion));
+
+  dom.themeIcon.textContent = state.theme === "dark" ? "☀" : "☾";
+  const palObj = PALETTES.find((p) => p.id === state.palette) || PALETTES[0];
+  dom.sbThemeName.textContent = `${palObj.name} · ${state.theme === "dark" ? "Dark" : "Light"}`;
+
+  // Sync Settings modal controls
+  dom.settingsModeGroup.querySelectorAll(".seg-btn").forEach((b) => b.classList.toggle("active", b.dataset.tmode === state.theme));
+  dom.fontScaleGroup.querySelectorAll(".seg-btn").forEach((b) => b.classList.toggle("active", b.dataset.scale === state.fontScale));
+  dom.langGroup.querySelectorAll(".seg-btn").forEach((b) => b.classList.toggle("active", b.dataset.lang === state.lang));
+  dom.btnReduceMotion.setAttribute("aria-checked", String(state.reduceMotion));
+
+  renderPaletteCards();
+  applyI18n();
+  applySidebarLayout();
+}
+
+function applyI18n() {
+  const dict = I18N[state.lang] || I18N.en;
+  document.querySelectorAll("[data-i18n]").forEach((el) => {
+    const key = el.dataset.i18n;
+    if (dict[key]) el.textContent = dict[key];
+  });
+}
+
+// Compute sidebar slide-off transform dynamically in JS (avoids Spec Section 8.2 RTL selector bug)
+function applySidebarLayout() {
+  const isMobile = window.innerWidth <= 1024;
+  const isRtl = state.lang === "ar";
+  dom.appRoot.classList.toggle("sidebar-collapsed", state.sidebarCollapsed);
+
+  if (isMobile) {
+    dom.sidebar.style.transform = state.mobileMenuOpen
+      ? "translateX(0)"
+      : isRtl ? "translateX(100%)" : "translateX(-100%)";
+    dom.sidebarScrim.classList.toggle("hidden", !state.mobileMenuOpen);
+    dom.btnSidebarExpand.classList.add("hidden");
+  } else {
+    dom.sidebarScrim.classList.add("hidden");
+    dom.sidebar.style.transform = state.sidebarCollapsed
+      ? isRtl ? "translateX(100%)" : "translateX(-100%)"
+      : "translateX(0)";
+    dom.btnSidebarExpand.classList.toggle("hidden", !state.sidebarCollapsed);
+  }
+}
+
+function renderPaletteCards() {
+  dom.palettePreviewGrid.innerHTML = "";
+  for (const p of PALETTES) {
+    const sw = state.theme === "dark" ? p.dark : p.light;
+    const card = document.createElement("button");
+    card.type = "button";
+    card.className = `palette-card${state.palette === p.id ? " active" : ""}`;
+    card.innerHTML = `
+      <div class="pal-mock" style="background:${sw.bg};border:1px solid ${state.theme === "dark" ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.08)"}">
+        <div class="pal-mock-top">
+          <span class="pal-dot" style="background:${sw.brand}"></span>
+          <span class="pal-bar" style="background:${sw.brand}"></span>
+        </div>
+        <div class="pal-rects">
+          <div class="pal-rect" style="background:${sw.surf}"></div>
+          <div class="pal-rect" style="background:${sw.elev}"></div>
+          <div class="pal-rect" style="background:${sw.brand};opacity:0.85"></div>
+        </div>
+      </div>
+      <div>
+        <div class="pal-name">${p.name}</div>
+        <div class="pal-desc">${p.desc}</div>
+      </div>
+    `;
+    card.addEventListener("click", () => {
+      state.palette = p.id;
+      applyPreferences();
+      showToast(`Palette switched to ${p.name}`);
+      if (state.activeTab === "benchmarks" && state.benchmarks) renderBenchmarks();
+    });
+    dom.palettePreviewGrid.appendChild(card);
+  }
+}
+
+function showToast(msg) {
+  const div = document.createElement("div");
+  div.className = "toast-card";
+  div.textContent = msg;
+  dom.toastStack.appendChild(div);
+  setTimeout(() => div.remove(), 2200);
+}
+
+// ============================================================================
+// Colormaps & Enhanced RF Geometry Helpers
 // ============================================================================
 const RF_STOPS = [
-  [0.0, [225, 29, 72]],
-  [0.32, [245, 158, 11]],
-  [0.62, [56, 189, 248]],
-  [1.0, [16, 185, 129]],
+  [0.0, [239, 68, 68]],
+  [0.32, [234, 179, 8]],
+  [0.62, [59, 130, 246]],
+  [1.0, [34, 197, 94]],
 ];
 
 function interpolateStops(t, stops) {
@@ -202,14 +499,45 @@ function interpolateStops(t, stops) {
 const sinrColor = (v) => interpolateStops((v - -6) / 30, RF_STOPS);
 const rsrpColor = (v) => interpolateStops((v - -115) / 50, RF_STOPS);
 
-function sectorWedgePath(cx, cy, radius, yawDeg, halfSpreadDeg = 54) {
+// Smooth tapered antenna main-beam radiation lobe (much sleeker than flat pie wedges!)
+function taperedLobePath(cx, cy, radius, yawDeg, halfSpreadDeg = 46) {
+  const rad0 = (yawDeg * Math.PI) / 180;
   const s = ((yawDeg - halfSpreadDeg) * Math.PI) / 180;
   const e = ((yawDeg + halfSpreadDeg) * Math.PI) / 180;
-  const x1 = cx + radius * Math.cos(s);
-  const y1 = cy + radius * Math.sin(s);
-  const x2 = cx + radius * Math.cos(e);
-  const y2 = cy + radius * Math.sin(e);
-  return `M ${mapX(cx).toFixed(2)} ${mapY(cy).toFixed(2)} L ${mapX(x1).toFixed(2)} ${mapY(y1).toFixed(2)} A ${radius.toFixed(2)} ${radius.toFixed(2)} 0 0 0 ${mapX(x2).toFixed(2)} ${mapY(y2).toFixed(2)} Z`;
+  const shoulderR = radius * 0.78;
+  const x1 = cx + shoulderR * Math.cos(s);
+  const y1 = cy + shoulderR * Math.sin(s);
+  const tipX = cx + radius * Math.cos(rad0);
+  const tipY = cy + radius * Math.sin(rad0);
+  const x2 = cx + shoulderR * Math.cos(e);
+  const y2 = cy + shoulderR * Math.sin(e);
+
+  const c1s = ((yawDeg - halfSpreadDeg * 0.52) * Math.PI) / 180;
+  const c2s = ((yawDeg + halfSpreadDeg * 0.52) * Math.PI) / 180;
+  const c1x = cx + radius * 1.03 * Math.cos(c1s);
+  const c1y = cy + radius * 1.03 * Math.sin(c1s);
+  const c2x = cx + radius * 1.03 * Math.cos(c2s);
+  const c2y = cy + radius * 1.03 * Math.sin(c2s);
+
+  return [
+    `M ${mapX(cx).toFixed(2)} ${mapY(cy).toFixed(2)}`,
+    `L ${mapX(x1).toFixed(2)} ${mapY(y1).toFixed(2)}`,
+    `Q ${mapX(c1x).toFixed(2)} ${mapY(c1y).toFixed(2)} ${mapX(tipX).toFixed(2)} ${mapY(tipY).toFixed(2)}`,
+    `Q ${mapX(c2x).toFixed(2)} ${mapY(c2y).toFixed(2)} ${mapX(x2).toFixed(2)} ${mapY(y2).toFixed(2)}`,
+    "Z",
+  ].join(" ");
+}
+
+function curvedBeamPath(x1, y1, x2, y2, curveSign = 1) {
+  const mx = (x1 + x2) / 2;
+  const my = (y1 + y2) / 2;
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const len = Math.hypot(dx, dy) || 1;
+  const offset = Math.min(18, len * 0.14) * curveSign;
+  const cx = mx - (dy / len) * offset;
+  const cy = my + (dx / len) * offset;
+  return `M ${mapX(x1).toFixed(1)} ${mapY(y1).toFixed(1)} Q ${mapX(cx).toFixed(1)} ${mapY(cy).toFixed(1)} ${mapX(x2).toFixed(1)} ${mapY(y2).toFixed(1)}`;
 }
 
 function starPoints(cx, cy, outerR, innerR) {
@@ -230,51 +558,54 @@ function trianglePoints(cx, cy, r) {
   ].map(([x, y]) => `${x.toFixed(2)},${y.toFixed(2)}`).join(" ");
 }
 
-const tiltToRadius = (tiltDeg) => 112 - Math.max(0, Math.min(1, tiltDeg / 20)) * 66;
-const powerToOpacity = (p, st) => (st === "failed" ? 0.22 : st === "partial" ? 0.25 : 0.12 + Math.max(0, Math.min(1, (p - 34) / 14)) * 0.28);
+const tiltToRadius = (tiltDeg) => 118 - Math.max(0, Math.min(1, tiltDeg / 20)) * 68;
+const powerToOpacity = (p, st) => (st === "failed" ? 0.25 : st === "partial" ? 0.28 : 0.11 + Math.max(0, Math.min(1, (p - 34) / 14)) * 0.26);
 
 // ============================================================================
-// Reusable SVG Map Surface Builder (supports Single & Dual Diff Maps!)
+// Enhanced Architectural RF Map Surface
 // ============================================================================
 function ensureMapScaffold(svgNode, prefix) {
   if (svgNode.querySelector(`#${prefix}-grid`)) return;
   svgNode.innerHTML = `
     <defs>
-      <filter id="${prefix}-glow-e" x="-60%" y="-60%" width="220%" height="220%">
-        <feGaussianBlur stdDeviation="2.4" result="blur" />
-        <feMerge><feMergeNode in="blur" /><feMergeNode in="SourceGraphic" /></feMerge>
-      </filter>
-      <filter id="${prefix}-glow-r" x="-50%" y="-50%" width="200%" height="200%">
-        <feGaussianBlur stdDeviation="2.0" result="blur" />
-        <feMerge><feMergeNode in="blur" /><feMergeNode in="SourceGraphic" /></feMerge>
-      </filter>
+      <pattern id="${prefix}-dots" width="20" height="20" patternUnits="userSpaceOnUse">
+        <circle cx="10" cy="10" r="0.65" fill="var(--color-slate-700)" fill-opacity="0.45" />
+      </pattern>
       <pattern id="${prefix}-hatch-fail" width="6" height="6" patternTransform="rotate(45 0 0)" patternUnits="userSpaceOnUse">
-        <line x1="0" y1="0" x2="0" y2="6" stroke="#f43f5e" stroke-width="1.6" stroke-opacity="0.55" />
+        <line x1="0" y1="0" x2="0" y2="6" stroke="#ef4444" stroke-width="1.6" stroke-opacity="0.65" />
       </pattern>
       <pattern id="${prefix}-hatch-part" width="6" height="6" patternTransform="rotate(-45 0 0)" patternUnits="userSpaceOnUse">
-        <line x1="0" y1="0" x2="0" y2="6" stroke="#f59e0b" stroke-width="1.6" stroke-opacity="0.6" />
+        <line x1="0" y1="0" x2="0" y2="6" stroke="#eab308" stroke-width="1.6" stroke-opacity="0.68" />
       </pattern>
     </defs>
     <g id="${prefix}-grid"></g>
-    <g id="${prefix}-wedges"></g>
+    <g id="${prefix}-rings"></g>
+    <g id="${prefix}-lobes"></g>
     <g id="${prefix}-beams"></g>
     <g id="${prefix}-ues"></g>
     <g id="${prefix}-sites"></g>
     <g id="${prefix}-labels"></g>
   `;
-  drawGridInto(svgNode.querySelector(`#${prefix}-grid`));
+  drawGridInto(svgNode.querySelector(`#${prefix}-grid`), svgNode.querySelector(`#${prefix}-rings`), prefix);
 }
 
-function drawGridInto(gridLayer) {
+function drawGridInto(gridLayer, ringsLayer, prefix) {
   gridLayer.innerHTML = "";
+  ringsLayer.innerHTML = "";
+
+  // Subtle architectural dot matrix backdrop
   gridLayer.appendChild(
-    svgEl("rect", { x: -180, y: -180, width: 360, height: 360, fill: "none", stroke: "var(--border-strong)", "stroke-width": 0.9, rx: 4 })
+    svgEl("rect", { x: -180, y: -180, width: 360, height: 360, fill: `url(#${prefix}-dots)`, rx: 8 })
   );
+  gridLayer.appendChild(
+    svgEl("rect", { x: -180, y: -180, width: 360, height: 360, fill: "none", stroke: "var(--app-border)", "stroke-width": 1.1, rx: 8 })
+  );
+
   for (let v = -180; v <= 180; v += 60) {
     const cls = v === 0 ? "grid-axis" : "grid-line";
     gridLayer.appendChild(svgEl("line", { x1: v, y1: -180, x2: v, y2: 180, class: cls }));
     gridLayer.appendChild(svgEl("line", { x1: -180, y1: v, x2: 180, y2: v, class: cls }));
-    if (v !== 0) {
+    if (v !== 0 && Math.abs(v) < 180) {
       const tx = svgEl("text", { x: v, y: 193, "text-anchor": "middle", class: "grid-label" });
       tx.textContent = `${v}m`;
       gridLayer.appendChild(tx);
@@ -283,30 +614,57 @@ function drawGridInto(gridLayer) {
       gridLayer.appendChild(ty);
     }
   }
+
+  // Compass markers
+  const compass = [
+    ["N", 0, -189],
+    ["S", 0, 195],
+    ["E", 191, 2.5],
+    ["W", -191, 2.5],
+  ];
+  for (const [lbl, x, y] of compass) {
+    const t = svgEl("text", { x, y, "text-anchor": "middle", class: "compass-label" });
+    t.textContent = lbl;
+    gridLayer.appendChild(t);
+  }
+
+  // Scale bar (100m reference) bottom-right
+  gridLayer.appendChild(svgEl("line", { x1: 72, y1: 170, x2: 172, y2: 170, stroke: "var(--color-slate-500)", "stroke-width": 1.4 }));
+  gridLayer.appendChild(svgEl("line", { x1: 72, y1: 167, x2: 72, y2: 173, stroke: "var(--color-slate-500)", "stroke-width": 1.4 }));
+  gridLayer.appendChild(svgEl("line", { x1: 172, y1: 167, x2: 172, y2: 173, stroke: "var(--color-slate-500)", "stroke-width": 1.4 }));
+  const sbTxt = svgEl("text", { x: 122, y: 165, "text-anchor": "middle", class: "grid-label" });
+  sbTxt.textContent = "100 m scale";
+  gridLayer.appendChild(sbTxt);
+
+  // Concentric RF range rings (60m, 120m, 180m)
+  for (const r of [60, 120, 180]) {
+    ringsLayer.appendChild(svgEl("circle", { cx: 0, cy: 0, r, class: "range-ring" }));
+  }
 }
 
 function renderRfMapInto(svgNode, prefix, data, peek, tooltipEl, containerEl) {
   if (!data) return;
-  const layerWedges = svgNode.querySelector(`#${prefix}-wedges`) || svgNode.querySelector("#layer-wedges");
-  const layerBeams = svgNode.querySelector(`#${prefix}-beams`) || svgNode.querySelector("#layer-beams");
-  const layerUes = svgNode.querySelector(`#${prefix}-ues`) || svgNode.querySelector("#layer-ues");
-  const layerSites = svgNode.querySelector(`#${prefix}-sites`) || svgNode.querySelector("#layer-sites");
-  const layerLabels = svgNode.querySelector(`#${prefix}-labels`) || svgNode.querySelector("#layer-labels");
+  ensureMapScaffold(svgNode, prefix);
 
-  const hatchFail = prefix === "main" ? "url(#hatch-fail)" : `url(#${prefix}-hatch-fail)`;
-  const hatchPart = prefix === "main" ? "url(#hatch-partial)" : `url(#${prefix}-hatch-part)`;
-  const glowE = prefix === "main" ? "url(#glow-emerald)" : `url(#${prefix}-glow-e)`;
-  const glowR = prefix === "main" ? "url(#glow-red)" : `url(#${prefix}-glow-r)`;
+  const layerRings = svgNode.querySelector(`#${prefix}-rings`);
+  const layerLobes = svgNode.querySelector(`#${prefix}-lobes`);
+  const layerBeams = svgNode.querySelector(`#${prefix}-beams`);
+  const layerUes = svgNode.querySelector(`#${prefix}-ues`);
+  const layerSites = svgNode.querySelector(`#${prefix}-sites`);
+  const layerLabels = svgNode.querySelector(`#${prefix}-labels`);
 
-  layerWedges.innerHTML = "";
+  layerRings.style.display = state.showRings ? "block" : "none";
+  layerLobes.innerHTML = "";
   layerBeams.innerHTML = "";
   layerUes.innerHTML = "";
   layerSites.innerHTML = "";
   layerLabels.innerHTML = "";
 
+  const hatchFail = `url(#${prefix}-hatch-fail)`;
+  const hatchPart = `url(#${prefix}-hatch-part)`;
   const sitesById = new Map(state.meta.sites.map((s) => [s.site_idx, s]));
 
-  // 1. Sector Wedges & RF Labels
+  // 1. Multi-Layered Directional Antenna Lobes + Boresight Rays + Pill Badges
   for (const cell of data.cells) {
     const site = sitesById.get(cell.site_idx);
     const tilt = peek ? cell.tilt_before : cell.tilt_after;
@@ -320,82 +678,143 @@ function renderRfMapInto(svgNode, prefix, data, peek, tooltipEl, containerEl) {
       let dash = "";
       let strokeW = 1.0 + Math.max(0, (power - 34) / 14) * 1.1;
       if (cell.fault_state === "failed") {
-        fill = hatchFail; stroke = "#f43f5e"; dash = "3 2.5"; strokeW = 1.4;
+        fill = hatchFail;
+        stroke = "#ef4444";
+        dash = "3 2.5";
+        strokeW = 1.35;
       } else if (cell.fault_state === "partial") {
-        fill = hatchPart; stroke = "#f59e0b"; dash = "3 2"; strokeW = 1.4;
+        fill = hatchPart;
+        stroke = "#eab308";
+        dash = "3 2";
+        strokeW = 1.35;
       }
-      const wedge = svgEl("path", {
-        d: sectorWedgePath(site.x, site.y, radius, cell.yaw_deg, 54),
+
+      // Outer tapered radiation lobe
+      const outerLobe = svgEl("path", {
+        d: taperedLobePath(site.x, site.y, radius, cell.yaw_deg, 48),
         fill,
-        "fill-opacity": cell.fault_state === "healthy" ? powerToOpacity(power, cell.fault_state).toFixed(2) : "0.75",
+        "fill-opacity": cell.fault_state === "healthy" ? powerToOpacity(power, cell.fault_state).toFixed(2) : "0.78",
         stroke,
         "stroke-width": strokeW.toFixed(2),
-        "stroke-opacity": cell.fault_state === "healthy" ? "0.65" : "0.9",
-        class: `sector-wedge${state.highlightedCell === cell.cell_idx ? " highlighted" : ""}`,
+        "stroke-opacity": cell.fault_state === "healthy" ? "0.62" : "0.9",
+        class: `sector-lobe${state.highlightedCell === cell.cell_idx ? " highlighted" : ""}`,
         "data-cell-idx": cell.cell_idx,
       });
-      if (dash) wedge.setAttribute("stroke-dasharray", dash);
+      if (dash) outerLobe.setAttribute("stroke-dasharray", dash);
       const tEl = svgEl("title");
       tEl.textContent = `${cell.cell_name} (${cell.fault_state}) · Tilt ${tilt}° · Tx ${power} dBm — Click to toggle fault`;
-      wedge.appendChild(tEl);
-      wedge.addEventListener("click", () => handleCellClick(cell.cell_idx));
-      wedge.addEventListener("mouseenter", () => setHighlightedCell(cell.cell_idx));
-      wedge.addEventListener("mouseleave", () => setHighlightedCell(null));
-      layerWedges.appendChild(wedge);
+      outerLobe.appendChild(tEl);
+      outerLobe.addEventListener("click", () => handleCellClick(cell.cell_idx));
+      outerLobe.addEventListener("mouseenter", () => setHighlightedCell(cell.cell_idx));
+      outerLobe.addEventListener("mouseleave", () => setHighlightedCell(null));
+      layerLobes.appendChild(outerLobe);
+
+      // Inner 52% high-gain core lobe (for healthy cells)
+      if (cell.fault_state === "healthy") {
+        layerLobes.appendChild(
+          svgEl("path", {
+            d: taperedLobePath(site.x, site.y, radius * 0.54, cell.yaw_deg, 32),
+            fill: baseColor,
+            "fill-opacity": (powerToOpacity(power, "healthy") * 0.65).toFixed(2),
+            stroke: "none",
+            style: "pointer-events:none",
+          })
+        );
+      }
+
+      // Boresight azimuth guideline
+      const bRad = (cell.yaw_deg * Math.PI) / 180;
+      layerLobes.appendChild(
+        svgEl("line", {
+          x1: mapX(site.x).toFixed(1),
+          y1: mapY(site.y).toFixed(1),
+          x2: mapX(site.x + radius * 0.92 * Math.cos(bRad)).toFixed(1),
+          y2: mapY(site.y + radius * 0.92 * Math.sin(bRad)).toFixed(1),
+          stroke,
+          "stroke-opacity": "0.38",
+          "stroke-width": "0.75",
+          class: "sector-boresight",
+        })
+      );
     }
 
     if (state.showLabels) {
       const rad = (cell.yaw_deg * Math.PI) / 180;
-      const dist = cell.fault_state === "healthy" ? Math.min(radius * 0.62, 56) : 38;
-      const lx = site.x + dist * Math.cos(rad);
-      const ly = site.y + dist * Math.sin(rad);
+      const dist = cell.fault_state === "healthy" ? Math.min(radius * 0.64, 60) : 40;
+      const lx = mapX(site.x + dist * Math.cos(rad));
+      const ly = mapY(site.y + dist * Math.sin(rad));
       const changed = !peek && (Math.abs(cell.tilt_after - cell.tilt_before) > 0.1 || Math.abs(cell.power_after - cell.power_before) > 0.2);
-      const txt = svgEl("text", {
-        x: mapX(lx).toFixed(1),
-        y: mapY(ly).toFixed(1),
-        "text-anchor": "middle",
-        "dominant-baseline": "central",
-        class: `rf-pill-text${cell.fault_state !== "healthy" ? " fault" : changed ? " changed" : ""}`,
-      });
-      txt.textContent =
+      const badgeLabel =
         cell.fault_state === "failed"
           ? `C${cell.sector_idx} OFF`
           : cell.fault_state === "partial"
             ? `C${cell.sector_idx} −20dB`
-            : `${Math.round(tilt)}° · ${power.toFixed(0)}dBm`;
+            : `${Math.round(tilt)}°·${power.toFixed(0)}dBm`;
+
+      const pillW = Math.max(36, badgeLabel.length * 3.8 + 8);
+      const pillCls = cell.fault_state !== "healthy" ? " fault" : changed ? " changed" : "";
+
+      layerLabels.appendChild(
+        svgEl("rect", {
+          x: (lx - pillW / 2).toFixed(1),
+          y: (ly - 5.5).toFixed(1),
+          width: pillW.toFixed(1),
+          height: 11,
+          rx: 5.5,
+          class: `rf-badge-rect${pillCls}`,
+          style: "pointer-events:none",
+        })
+      );
+      const txt = svgEl("text", {
+        x: lx.toFixed(1),
+        y: (ly + 0.3).toFixed(1),
+        "text-anchor": "middle",
+        "dominant-baseline": "central",
+        class: `rf-badge-text${pillCls}`,
+      });
+      txt.textContent = badgeLabel;
       layerLabels.appendChild(txt);
     }
   }
 
-  // 2. Serving-Cell Handover Beams
+  // 2. Curved Bezier Serving & Handover Signal Arcs
   if (state.showBeams) {
     for (const ue of data.ues) {
       const snap = peek ? ue.before : ue.after;
       const site = sitesById.get(Math.floor(snap.serving_cell / 3));
       const isHo = !peek && ue.handed_over;
       const isRescuedHo = isHo && ue.status === "rescued";
+
       let stroke = CELL_COLORS[snap.serving_cell];
-      let opacity = 0.2;
-      let width = 0.65;
-      if (isRescuedHo) { stroke = "#10b981"; opacity = 0.8; width = 1.25; }
-      else if (isHo) { stroke = "#38bdf8"; opacity = 0.5; width = 0.95; }
-      else if (snap.in_outage) { stroke = "#f43f5e"; opacity = 0.22; }
+      let opacity = 0.22;
+      let width = 0.7;
+      if (isRescuedHo) {
+        stroke = "#22c55e";
+        opacity = 0.85;
+        width = 1.35;
+      } else if (isHo) {
+        stroke = "#3b82f6";
+        opacity = 0.56;
+        width = 1.0;
+      } else if (snap.in_outage) {
+        stroke = "#ef4444";
+        opacity = 0.24;
+      }
+
+      const curveSign = ue.id % 2 === 0 ? 1 : -1;
       layerBeams.appendChild(
-        svgEl("line", {
-          x1: mapX(site.x).toFixed(1),
-          y1: mapY(site.y).toFixed(1),
-          x2: mapX(ue.x).toFixed(1),
-          y2: mapY(ue.y).toFixed(1),
+        svgEl("path", {
+          d: curvedBeamPath(site.x, site.y, ue.x, ue.y, curveSign),
           stroke,
           "stroke-opacity": opacity.toFixed(2),
           "stroke-width": width.toFixed(2),
-          class: `beam-line${isHo ? " beam-handover" : ""}`,
+          class: `beam-arc${isHo ? " beam-handover" : ""}`,
         })
       );
     }
   }
 
-  // 3. UE Markers
+  // 3. Sharp Flat UE Glyphs
   const order = { healthy: 0, outage: 1, regressed: 2, rescued: 3 };
   for (const ue of [...data.ues].sort((a, b) => order[a.status] - order[b.status])) {
     const ux = mapX(ue.x);
@@ -406,14 +825,15 @@ function renderRfMapInto(svgNode, prefix, data, peek, tooltipEl, containerEl) {
     if (state.overlay === "status") {
       const eff = peek ? (ue.before.in_outage ? "outage" : "healthy") : ue.status;
       if (eff === "rescued") {
-        g.appendChild(svgEl("polygon", { points: starPoints(ux, uy, 6.2, 2.7), fill: "#10b981", stroke: "#022c22", "stroke-width": 0.9, filter: glowE }));
+        g.appendChild(svgEl("circle", { cx: ux, cy: uy, r: 7.4, fill: "none", stroke: "#22c55e", "stroke-width": 0.9, "stroke-opacity": 0.55 }));
+        g.appendChild(svgEl("polygon", { points: starPoints(ux, uy, 6.2, 2.7), fill: "#22c55e", stroke: "#052e16", "stroke-width": 0.9 }));
       } else if (eff === "outage") {
-        g.appendChild(svgEl("circle", { cx: ux, cy: uy, r: 4.0, class: "ue-pulse-ring" }));
-        g.appendChild(svgEl("circle", { cx: ux, cy: uy, r: 4.1, fill: "#f43f5e", stroke: "#4c0519", "stroke-width": 0.9, filter: glowR }));
+        g.appendChild(svgEl("circle", { cx: ux, cy: uy, r: 4.1, class: "ue-pulse-ring" }));
+        g.appendChild(svgEl("circle", { cx: ux, cy: uy, r: 4.1, fill: "#ef4444", stroke: "#450a0a", "stroke-width": 0.9 }));
       } else if (eff === "regressed") {
-        g.appendChild(svgEl("polygon", { points: trianglePoints(ux, uy, 5.2), fill: "#f59e0b", stroke: "#451a03", "stroke-width": 0.9 }));
+        g.appendChild(svgEl("polygon", { points: trianglePoints(ux, uy, 5.2), fill: "#eab308", stroke: "#422006", "stroke-width": 0.9 }));
       } else {
-        g.appendChild(svgEl("circle", { cx: ux, cy: uy, r: 3.3, fill: "var(--ue-healthy)", stroke: "var(--ue-healthy-stroke)", "stroke-width": 0.65, "fill-opacity": 0.85 }));
+        g.appendChild(svgEl("circle", { cx: ux, cy: uy, r: 3.3, fill: "var(--color-slate-500)", stroke: "var(--color-slate-200)", "stroke-width": 0.65, "fill-opacity": 0.9 }));
       }
     } else {
       const fill =
@@ -421,17 +841,17 @@ function renderRfMapInto(svgNode, prefix, data, peek, tooltipEl, containerEl) {
         : state.overlay === "rsrp" ? rsrpColor(snap.rsrp_dbm)
         : CELL_COLORS[snap.serving_cell];
       const isOut = snap.in_outage;
-      g.appendChild(svgEl("circle", { cx: ux, cy: uy, r: isOut ? 4.3 : 3.8, fill, stroke: isOut ? "#f43f5e" : "#0f172a", "stroke-width": isOut ? 1.35 : 0.7 }));
+      g.appendChild(svgEl("circle", { cx: ux, cy: uy, r: isOut ? 4.3 : 3.8, fill, stroke: isOut ? "#ef4444" : "#09090b", "stroke-width": isOut ? 1.4 : 0.7 }));
     }
 
-    g.appendChild(svgEl("circle", { cx: ux, cy: uy, r: 8, fill: "transparent" }));
+    g.appendChild(svgEl("circle", { cx: ux, cy: uy, r: 8.2, fill: "transparent" }));
     g.addEventListener("mouseenter", (evt) => showUeTooltip(evt, ue, tooltipEl, containerEl));
     g.addEventListener("mousemove", (evt) => positionTooltip(evt, tooltipEl, containerEl));
     g.addEventListener("mouseleave", () => tooltipEl.classList.add("hidden"));
     layerUes.appendChild(g);
   }
 
-  // 4. Site Towers
+  // 4. Architectural Site Hubs & Pill Labels
   for (const site of state.meta.sites) {
     const sCells = data.cells.filter((c) => c.site_idx === site.site_idx);
     const anyFailed = sCells.some((c) => c.fault_state === "failed");
@@ -439,20 +859,161 @@ function renderRfMapInto(svgNode, prefix, data, peek, tooltipEl, containerEl) {
     const allFailed = sCells.every((c) => c.fault_state === "failed");
     const sx = mapX(site.x);
     const sy = mapY(site.y);
-    const g = svgEl("g", { class: "site-tower" });
-    const towerColor = allFailed ? "#f43f5e" : anyFailed ? "#fb7185" : anyPartial ? "#f59e0b" : "#0ea5e9";
-    g.appendChild(svgEl("polygon", { points: trianglePoints(sx, sy, 8.2), fill: towerColor, stroke: "#ffffff", "stroke-width": 1.3 }));
-    g.appendChild(svgEl("circle", { cx: sx, cy: sy + 1, r: 1.8, fill: "#ffffff" }));
-    const lbl = svgEl("text", { x: sx, y: sy - 11, "text-anchor": "middle", class: "site-label" });
-    lbl.textContent = `${site.name}${allFailed ? " (DOWN)" : anyFailed || anyPartial ? " (FAULT)" : ""}`;
+    const g = svgEl("g", { class: "site-hub" });
+    const hubColor = allFailed ? "#ef4444" : anyFailed ? "#fb7185" : anyPartial ? "#eab308" : "#3b82f6";
+
+    // Outer architectural ring + 3 sector ticks + inner solid core
+    g.appendChild(svgEl("circle", { cx: sx, cy: sy, r: 9.5, fill: "var(--app-surface)", stroke: hubColor, "stroke-width": 1.6 }));
+    for (const yaw of [0, 120, 240]) {
+      const r = (yaw * Math.PI) / 180;
+      g.appendChild(
+        svgEl("line", {
+          x1: (sx + 4.5 * Math.cos(r)).toFixed(1),
+          y1: (sy - 4.5 * Math.sin(r)).toFixed(1),
+          x2: (sx + 9.2 * Math.cos(r)).toFixed(1),
+          y2: (sy - 9.2 * Math.sin(r)).toFixed(1),
+          stroke: hubColor,
+          "stroke-width": 1.4,
+        })
+      );
+    }
+    g.appendChild(svgEl("circle", { cx: sx, cy: sy, r: 4.2, fill: hubColor }));
+
+    const lblTxt = `${site.name}${allFailed ? " DOWN" : anyFailed || anyPartial ? " FAULT" : ` · ${site.z}m`}`;
+    const pillW = Math.max(48, lblTxt.length * 4.3 + 10);
+    g.appendChild(
+      svgEl("rect", {
+        x: (sx - pillW / 2).toFixed(1),
+        y: (sy - 23.5).toFixed(1),
+        width: pillW.toFixed(1),
+        height: 12,
+        rx: 6,
+        class: "site-pill-rect",
+      })
+    );
+    const lbl = svgEl("text", { x: sx, y: sy - 17.2, "text-anchor": "middle", "dominant-baseline": "central", class: "site-pill-text" });
+    lbl.textContent = lblTxt;
     g.appendChild(lbl);
+
     g.addEventListener("click", () => {
       const prev = state.clickMode;
       state.clickMode = "toggle_site";
       handleCellClick(site.site_idx * 3);
       state.clickMode = prev;
     });
+
+    const title = svgEl("title");
+    title.textContent = `${site.name} (${site.x}m, ${site.y}m, h=${site.z}m) — Click hub to toggle full-site outage`;
+    g.appendChild(title);
+
     layerSites.appendChild(g);
+  }
+}
+
+// ============================================================================
+// Pattern 2 (14-Tick Health Bar), Pattern 3 (26-Seg Gauge), Pattern 4 (Alloc)
+// ============================================================================
+function renderHealthMeter(qosOutagePct) {
+  const healthPct = Math.max(0, Math.min(100, 100 - qosOutagePct));
+  dom.healthTicks.innerHTML = "";
+  for (let i = 0; i < 14; i++) {
+    const filled = (i + 1) / 14 <= healthPct / 100;
+    const tick = document.createElement("span");
+    tick.className = `health-tick${filled ? " filled" : ""}`;
+    dom.healthTicks.appendChild(tick);
+  }
+  dom.healthScoreVal.textContent = `${healthPct.toFixed(1)}%`;
+}
+
+function renderQosGauge(data) {
+  const a = data.summary.after;
+  const b = data.summary.before;
+  const h = data.summary.healthy_ref;
+  const covPct = Math.max(0, Math.min(100, 100 - a.qos_outage_pct));
+  const refCovPct = Math.max(0, Math.min(100, 100 - h.qos_outage_pct));
+  const servedCount = data.counts.healthy + data.counts.rescued;
+  const filledSegments = covPct <= 0 ? 0 : Math.max(1, Math.min(26, Math.round((covPct / 100) * 26)));
+  const goalReached = covPct >= refCovPct - 0.5;
+
+  dom.qosGaugeSvg.innerHTML = "";
+  for (let idx = 0; idx < 26; idx++) {
+    const angleDeg = 180 - (idx / 25) * 180;
+    const rad = (angleDeg * Math.PI) / 180;
+    const x = 160 + 114 * Math.cos(rad);
+    const y = 152 - 114 * Math.sin(rad);
+    const rotDeg = -angleDeg;
+    const fill =
+      idx < filledSegments
+        ? goalReached ? "var(--color-emerald-400)" : "var(--color-brand-400)"
+        : "var(--color-slate-800)";
+
+    dom.qosGaugeSvg.appendChild(
+      svgEl("rect", {
+        x: -13,
+        y: -4.2,
+        width: 26,
+        height: 8.4,
+        rx: 4.2,
+        transform: `translate(${x.toFixed(2)}, ${y.toFixed(2)}) rotate(${rotDeg.toFixed(2)})`,
+        fill,
+        style: "transition: fill 0.3s ease",
+      })
+    );
+  }
+
+  dom.gaugeTargetTag.textContent = `Ref ${refCovPct.toFixed(1)}%`;
+  dom.gaugePctVal.textContent = `${covPct.toFixed(1)}%`;
+  dom.gaugeServedCount.textContent = `${servedCount}/${data.n_ues}`;
+
+  const gainPt = b.qos_outage_pct - a.qos_outage_pct;
+  dom.gaugeStatusSummary.textContent =
+    data.counts.rescued > 0
+      ? `Rescued ${data.counts.rescued} dropped users`
+      : !data.has_fault
+        ? `Baseline healthy coverage`
+        : `${data.counts.outage} UEs still below QoS`;
+  dom.gaugeDeltaPill.textContent = `${gainPt >= 0 ? "+" : ""}${gainPt.toFixed(1)} pt`;
+}
+
+function renderUeAllocation(data) {
+  const total = Math.max(1, data.n_ues);
+  const cols = [
+    { key: "healthy", label: "Healthy", count: data.counts.healthy, bg: "var(--color-slate-700)", fg: "var(--color-slate-100)" },
+    { key: "rescued", label: "Rescued", count: data.counts.rescued, bg: "var(--color-emerald-500)", fg: "#ffffff" },
+    { key: "outage", label: "Outage", count: data.counts.outage, bg: "var(--color-rose-500)", fg: "#ffffff" },
+    { key: "regressed", label: "Collat.", count: data.counts.regressed, bg: "var(--color-amber-400)", fg: "#09090b" },
+  ];
+
+  dom.allocTotalTag.textContent = `${data.n_ues} UEs`;
+  dom.ueAllocGrid.innerHTML = "";
+  for (const col of cols) {
+    const pct = Math.round((col.count / total) * 100);
+    const wrap = document.createElement("div");
+    wrap.className = "alloc-col";
+    const track = document.createElement("div");
+    track.className = "alloc-track pattern-hatched";
+
+    if (col.count > 0) {
+      const fill = document.createElement("div");
+      fill.className = "alloc-fill";
+      fill.style.height = `${Math.max(26, pct)}%`;
+      fill.style.backgroundColor = col.bg;
+      fill.style.color = col.fg;
+      fill.innerHTML = `<span class="alloc-fill-pct font-mono">${pct}%</span><span class="alloc-fill-cnt font-mono">${col.count}</span>`;
+      track.appendChild(fill);
+    } else {
+      const zero = document.createElement("div");
+      zero.className = "alloc-zero font-mono";
+      zero.textContent = "0%";
+      track.appendChild(zero);
+    }
+
+    const lbl = document.createElement("span");
+    lbl.className = "alloc-lbl";
+    lbl.textContent = col.label;
+    wrap.appendChild(track);
+    wrap.appendChild(lbl);
+    dom.ueAllocGrid.appendChild(wrap);
   }
 }
 
@@ -460,6 +1021,8 @@ function renderRfMapInto(svgNode, prefix, data, peek, tooltipEl, containerEl) {
 // Initialization
 // ============================================================================
 async function init() {
+  applyPreferences();
+
   const res = await fetch("/api/meta");
   if (!res.ok) throw new Error(`Failed to load /api/meta: ${res.status}`);
   state.meta = await res.json();
@@ -471,9 +1034,6 @@ async function init() {
   buildSeedPills();
   buildPpoTicks();
   buildHybridTicks();
-  drawGridInto(document.getElementById("layer-grid"));
-  ensureMapScaffold(dom.rfMapLeft, "left");
-  ensureMapScaffold(dom.rfMapRight, "right");
   bindEvents();
 
   await runActiveMode();
@@ -506,8 +1066,9 @@ function populateLayoutSelect() {
 function updateSplitBadge() {
   const lay = state.meta.layouts.find((l) => l.seed === state.layoutSeed);
   if (!lay) return;
-  dom.layoutSplitBadge.textContent = lay.split_label;
-  dom.layoutSplitBadge.className = `split-badge split-${lay.split}`;
+  const cls = lay.split === "test" ? "badge-emerald" : lay.split === "val" ? "badge-sky" : "badge-amber";
+  dom.layoutSplitBadge.className = `status-badge ${cls}`;
+  dom.layoutSplitBadge.innerHTML = `<span class="status-dot"></span><span>${lay.split_label}</span>`;
 }
 
 function buildCellMatrix() {
@@ -569,7 +1130,6 @@ function buildModelSwitcher() {
 
 function selectModel(modelId) {
   stopPpoPlay();
-  // When entering Manual Sandbox, seed sliders from the currently displayed cell parameters!
   if (modelId === "manual" && state.simData) {
     state.manualTilts = state.simData.cells.map((c) => c.tilt_after);
     state.manualPowers = state.simData.cells.map((c) => (c.fault_state === "healthy" ? c.power_after : 40.0));
@@ -677,8 +1237,8 @@ function syncModelControls() {
 
   const isManual = state.modelId === "manual";
   dom.manualToolbar.classList.toggle("hidden", !isManual);
-  dom.btnToggleManual.classList.toggle("active", isManual);
-  dom.btnToggleManual.textContent = isManual ? "✓ Manual Active" : "✎ Tune Manually";
+  dom.btnToggleManual.textContent = isManual ? "✓ Manual Active" : "✎ Manual Sandbox";
+  dom.btnToggleManual.className = isManual ? "btn-primary btn-xs" : "btn-secondary btn-xs";
 }
 
 function syncConditionButtons() {
@@ -695,14 +1255,11 @@ function applyStoryStep(stepNum) {
   stopPpoPlay();
   state.storyStep = stepNum;
   if (stepNum === 1) {
-    // Healthy network baseline
     state.cellStates = Array(9).fill("healthy");
     state.preset = "healthy";
     state.maskSource = "oracle";
     state.modelId = "no_action";
-    state.ppoStep = null;
   } else if (stepNum === 2) {
-    // Inject outage (keep current fault if one already exists, otherwise Site0_Sec1)
     if (!state.cellStates.some((s) => s !== "healthy")) {
       state.cellStates = Array(9).fill("healthy");
       state.cellStates[1] = "failed";
@@ -710,9 +1267,7 @@ function applyStoryStep(stepNum) {
     }
     state.maskSource = "oracle";
     state.modelId = "no_action";
-    state.ppoStep = null;
   } else if (stepNum === 3) {
-    // Run Fault Detector v3 on current outage with 1.5 dB noise
     if (!state.cellStates.some((s) => s !== "healthy")) {
       state.cellStates = Array(9).fill("healthy");
       state.cellStates[1] = "failed";
@@ -720,9 +1275,7 @@ function applyStoryStep(stepNum) {
     }
     state.maskSource = "detector_v3";
     state.modelId = "no_action";
-    state.ppoStep = null;
   } else if (stepNum === 4) {
-    // Engage PPO v3 self-healing using Detector v3's predicted control mask
     if (!state.cellStates.some((s) => s !== "healthy")) {
       state.cellStates = Array(9).fill("healthy");
       state.cellStates[1] = "failed";
@@ -730,8 +1283,8 @@ function applyStoryStep(stepNum) {
     }
     state.maskSource = "detector_v3";
     state.modelId = "ppo_v3";
-    state.ppoStep = null;
   }
+  state.ppoStep = null;
 
   dom.faultPresets.querySelectorAll(".preset-btn").forEach((b) => b.classList.toggle("active", b.dataset.preset === state.preset));
   syncCellMatrix();
@@ -744,11 +1297,48 @@ function applyStoryStep(stepNum) {
 // Event Binding
 // ============================================================================
 function bindEvents() {
-  // Primary tabs (Live NOC vs Frozen Benchmarks)
-  dom.mainTabs.forEach((tab) => {
-    tab.addEventListener("click", () => {
-      state.activeTab = tab.dataset.tab;
-      dom.mainTabs.forEach((t) => t.classList.toggle("active", t === tab));
+  // Sidebar collapse & mobile drawer
+  dom.btnSidebarCollapse.addEventListener("click", () => {
+    if (window.innerWidth <= 1024) {
+      state.mobileMenuOpen = false;
+    } else {
+      state.sidebarCollapsed = !state.sidebarCollapsed;
+    }
+    applySidebarLayout();
+  });
+  dom.btnSidebarExpand.addEventListener("click", () => {
+    state.sidebarCollapsed = false;
+    applySidebarLayout();
+  });
+  dom.btnMobileMenu.addEventListener("click", () => {
+    state.mobileMenuOpen = true;
+    applySidebarLayout();
+  });
+  dom.sidebarScrim.addEventListener("click", () => {
+    state.mobileMenuOpen = false;
+    applySidebarLayout();
+  });
+  window.addEventListener("resize", applySidebarLayout);
+  window.addEventListener("keydown", (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "b") {
+      e.preventDefault();
+      state.sidebarCollapsed = !state.sidebarCollapsed;
+      applySidebarLayout();
+    } else if (e.key === "Escape") {
+      dom.settingsModal.classList.add("hidden");
+      dom.figModal.classList.add("hidden");
+    }
+  });
+
+  // Workspace Pill Switcher (Live NOC | Benchmarks)
+  dom.wsPillBtns.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.activeTab = btn.dataset.tab;
+      dom.wsPillBtns.forEach((b) => {
+        const active = b === btn;
+        b.classList.toggle("stakent-pill-active", active);
+        b.setAttribute("aria-selected", String(active));
+      });
       dom.viewNoc.classList.toggle("hidden", state.activeTab !== "noc");
       dom.viewBenchmarks.classList.toggle("hidden", state.activeTab !== "benchmarks");
       dom.layoutPickerWrap.classList.toggle("hidden", state.activeTab !== "noc");
@@ -756,30 +1346,69 @@ function bindEvents() {
     });
   });
 
+  // Settings Modal & 5-Palette Controls
+  const openSettings = () => dom.settingsModal.classList.remove("hidden");
+  const closeSettings = () => dom.settingsModal.classList.add("hidden");
+  dom.btnOpenSettings.addEventListener("click", openSettings);
+  dom.btnOpenSettingsSb.addEventListener("click", openSettings);
+  dom.btnCloseSettings.addEventListener("click", closeSettings);
+  dom.settingsModal.addEventListener("click", (e) => {
+    if (e.target === dom.settingsModal) closeSettings();
+  });
+  dom.settingsRailBtns.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const stab = btn.dataset.stab;
+      dom.settingsRailBtns.forEach((b) => b.classList.toggle("active", b === btn));
+      dom.settingsPaneAppearance.classList.toggle("hidden", stab !== "appearance");
+      dom.settingsPaneAccessibility.classList.toggle("hidden", stab !== "accessibility");
+      dom.settingsPaneTitle.textContent = stab === "appearance" ? "Theme Palette & Color Mode" : "Accessibility, Font Scale & RTL";
+    });
+  });
+  dom.settingsModeGroup.querySelectorAll(".seg-btn").forEach((b) => {
+    b.addEventListener("click", () => {
+      state.theme = b.dataset.tmode;
+      applyPreferences();
+      if (state.activeTab === "benchmarks" && state.benchmarks) renderBenchmarks();
+    });
+  });
+  dom.fontScaleGroup.querySelectorAll(".seg-btn").forEach((b) => {
+    b.addEventListener("click", () => {
+      state.fontScale = b.dataset.scale;
+      applyPreferences();
+    });
+  });
+  dom.langGroup.querySelectorAll(".seg-btn").forEach((b) => {
+    b.addEventListener("click", () => {
+      state.lang = b.dataset.lang;
+      applyPreferences();
+      showToast(state.lang === "ar" ? "تم تفعيل الواجهة العربية (RTL)" : "Switched to English (LTR)");
+    });
+  });
+  dom.btnReduceMotion.addEventListener("click", () => {
+    state.reduceMotion = !state.reduceMotion;
+    applyPreferences();
+  });
+
+  // Quick Dark/Light header toggle
+  dom.themeToggle.addEventListener("click", () => {
+    state.theme = state.theme === "dark" ? "light" : "dark";
+    applyPreferences();
+    if (state.activeTab === "benchmarks" && state.benchmarks) renderBenchmarks();
+  });
+
   // Story mode stepper
   dom.storySteps.querySelectorAll(".story-step").forEach((btn) => {
     btn.addEventListener("click", () => applyStoryStep(Number(btn.dataset.story)));
   });
   dom.btnStoryNext.addEventListener("click", () => {
-    const next = state.storyStep >= 4 ? 1 : state.storyStep + 1;
-    applyStoryStep(next);
+    applyStoryStep(state.storyStep >= 4 ? 1 : state.storyStep + 1);
   });
 
-  // Layout & Theme
+  // Layout selector
   dom.layoutSelect.addEventListener("change", () => {
     state.layoutSeed = Number(dom.layoutSelect.value);
     updateSplitBadge();
     runActiveMode();
-  });
-
-  dom.themeToggle.addEventListener("click", () => {
-    const html = document.documentElement;
-    const isDark = html.getAttribute("data-theme") === "dark";
-    html.setAttribute("data-theme", isDark ? "light" : "dark");
-    dom.themeIcon.textContent = isDark ? "☾" : "☀";
-    dom.themeLabel.textContent = isDark ? "Dark NOC" : "Projector Light";
-    if (state.activeTab === "noc" && state.simData) renderAll();
-    if (state.activeTab === "benchmarks" && state.benchmarks) renderBenchmarks();
   });
 
   // Fault presets & click mode
@@ -817,7 +1446,7 @@ function bindEvents() {
     });
   });
 
-  // PPO v3 budget slider
+  // PPO v3 & Hybrid budget sliders
   dom.ppoSlider.addEventListener("input", () => {
     stopPpoPlay();
     state.ppoBudgetIndex = Number(dom.ppoSlider.value);
@@ -825,8 +1454,6 @@ function bindEvents() {
     syncPpoSliderUI();
     runActiveMode();
   });
-
-  // Hybrid slider
   dom.hybridSlider.addEventListener("input", () => {
     state.hybridBudgetIndex = Number(dom.hybridSlider.value);
     syncHybridSliderUI();
@@ -837,7 +1464,6 @@ function bindEvents() {
   dom.mapModeGroup.querySelectorAll(".seg-btn").forEach((btn) => {
     btn.addEventListener("click", () => setMapMode(btn.dataset.mapmode));
   });
-
   dom.diffLeftSelect.addEventListener("change", () => {
     state.diffLeftModel = dom.diffLeftSelect.value;
     runDiffSimulation();
@@ -858,6 +1484,7 @@ function bindEvents() {
   dom.toggleBeams.addEventListener("change", () => { state.showBeams = dom.toggleBeams.checked; renderCurrentMaps(); });
   dom.toggleWedges.addEventListener("change", () => { state.showWedges = dom.toggleWedges.checked; renderCurrentMaps(); });
   dom.toggleLabels.addEventListener("change", () => { state.showLabels = dom.toggleLabels.checked; renderCurrentMaps(); });
+  dom.toggleRings.addEventListener("change", () => { state.showRings = dom.toggleRings.checked; renderCurrentMaps(); });
 
   // Hold-to-peek
   const startPeek = () => {
@@ -880,20 +1507,16 @@ function bindEvents() {
   window.addEventListener("touchend", stopPeek);
   dom.btnPeekBefore.addEventListener("mouseleave", stopPeek);
 
-  // PPO v3 Scrubber Play & Best buttons
+  // PPO Scrubber Play & Best
   dom.btnPpoBest.addEventListener("click", () => {
     stopPpoPlay();
     state.ppoStep = null;
     runActiveMode();
   });
   dom.btnPpoPlay.addEventListener("click", () => {
-    if (state.ppoPlayTimer) {
-      stopPpoPlay();
-      return;
-    }
+    if (state.ppoPlayTimer) { stopPpoPlay(); return; }
     let cur = 0;
     dom.btnPpoPlay.textContent = "■ Stop";
-    dom.btnPpoPlay.classList.add("active");
     const tick = async () => {
       if (cur <= 5) {
         state.ppoStep = cur;
@@ -910,23 +1533,18 @@ function bindEvents() {
   });
 
   // Manual Sandbox controls
-  dom.btnToggleManual.addEventListener("click", () => {
-    if (state.modelId === "manual") {
-      selectModel("ppo_v3");
-    } else {
-      selectModel("manual");
-    }
-  });
+  dom.btnToggleManual.addEventListener("click", () => selectModel(state.modelId === "manual" ? "ppo_v3" : "manual"));
   dom.btnManualReset.addEventListener("click", () => {
     state.manualTilts = Array(9).fill(10.0);
     state.manualPowers = Array(9).fill(40.0);
     runActiveMode();
   });
   dom.btnManualFromPpo.addEventListener("click", async () => {
-    const ppoData = await fetchSim({ model_id: "ppo_v3", ppo_step: null });
+    const ppoData = await fetchSim({ model_id: "ppo_v3", ppo_budget: 6, ppo_step: null });
     state.manualTilts = ppoData.cells.map((c) => c.tilt_after);
     state.manualPowers = ppoData.cells.map((c) => (c.fault_state === "healthy" ? c.power_after : 40.0));
     runActiveMode();
+    showToast("Loaded PPO v3 parameters into Manual Sandbox");
   });
   dom.btnManualVsAi.addEventListener("click", () => {
     state.diffLeftModel = "manual";
@@ -936,7 +1554,7 @@ function bindEvents() {
     setMapMode("diff");
   });
 
-  // Benchmark outage type toggle & Figure lightbox
+  // Benchmarks & Figure Lightbox
   dom.benchOutageToggle.querySelectorAll(".seg-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
       state.benchOutageType = btn.dataset.outage;
@@ -945,9 +1563,7 @@ function bindEvents() {
     });
   });
   dom.figModalClose.addEventListener("click", () => dom.figModal.classList.add("hidden"));
-  dom.figModal.addEventListener("click", (e) => {
-    if (e.target === dom.figModal) dom.figModal.classList.add("hidden");
-  });
+  dom.figModal.addEventListener("click", (e) => { if (e.target === dom.figModal) dom.figModal.classList.add("hidden"); });
 }
 
 function stopPpoPlay() {
@@ -956,13 +1572,12 @@ function stopPpoPlay() {
     state.ppoPlayTimer = null;
   }
   dom.btnPpoPlay.textContent = "▶ Play";
-  dom.btnPpoPlay.classList.remove("active");
 }
 
 function setMapMode(mode) {
   state.mapMode = mode;
   dom.mapModeGroup.querySelectorAll(".seg-btn").forEach((b) => b.classList.toggle("active", b.dataset.mapmode === mode));
-  dom.mapStage.classList.toggle("hidden", mode !== "single");
+  dom.mapSingleLayout.classList.toggle("hidden", mode !== "single");
   dom.diffStage.classList.toggle("hidden", mode !== "diff");
   dom.btnPeekBefore.classList.toggle("hidden", mode !== "single");
   runActiveMode();
@@ -1004,13 +1619,13 @@ function handleCellClick(cellIdx) {
 
 function setHighlightedCell(cellIdx) {
   state.highlightedCell = cellIdx;
-  document.querySelectorAll(".sector-wedge").forEach((el) => {
+  document.querySelectorAll(".sector-lobe").forEach((el) => {
     el.classList.toggle("highlighted", cellIdx !== null && Number(el.dataset.cellIdx) === cellIdx);
   });
 }
 
 // ============================================================================
-// API Calls (Single & Side-by-Side Diff)
+// API Calls
 // ============================================================================
 function buildSimPayload(overrides = {}) {
   return {
@@ -1043,11 +1658,8 @@ async function fetchSim(overrides = {}) {
 }
 
 async function runActiveMode() {
-  if (state.mapMode === "diff") {
-    await runDiffSimulation();
-  } else {
-    await runSimulation();
-  }
+  if (state.mapMode === "diff") await runDiffSimulation();
+  else await runSimulation();
 }
 
 async function runSimulation() {
@@ -1089,7 +1701,6 @@ async function runDiffSimulation() {
     if (seq !== state.diffSeq) return;
     state.diffLeftData = leftData;
     state.diffRightData = rightData;
-    // Keep right panel telemetry synced with the primary right-side model (or Manual if Manual is on Left)
     state.simData = state.modelId === "manual" && state.diffLeftModel === "manual" ? leftData : rightData;
     renderAll();
   } catch (err) {
@@ -1106,10 +1717,22 @@ async function runDiffSimulation() {
 function renderAll() {
   const data = state.simData;
   if (!data) return;
+
+  const modelMeta = state.meta.models.find((m) => m.id === state.modelId);
+  dom.pulseModel.textContent = modelMeta ? modelMeta.name.split(" (")[0] : state.modelId;
+
+  const faultCells = data.cells.filter((c) => c.fault_state !== "healthy").map((c) => c.cell_name.replace("Site", "S").replace("_Sec", "·C"));
+  dom.pulseScenario.textContent = faultCells.length === 0 ? "Healthy (All 9)" : faultCells.length <= 2 ? faultCells.join(" + ") : `${faultCells.length} Cells Faulted`;
+  dom.pulseUes.textContent = `${data.n_ues}`;
+  dom.pulseMaskSrc.textContent = state.maskSource === "detector_v3" ? "Detector v3" : "Oracle";
   dom.healthyOptBadge.classList.toggle("hidden", data.has_fault || state.modelId === "no_action");
+
+  renderHealthMeter(data.summary.after.qos_outage_pct);
   renderCurrentMaps();
   renderDetectorDiagnostics();
   renderKPIs();
+  renderQosGauge(data);
+  renderUeAllocation(data);
   renderPpoMiniCurve();
   renderHybridMiniCurve();
   renderPpoTrace();
@@ -1143,7 +1766,7 @@ function renderDiffHeaders() {
   `;
   dom.diffRightMetrics.innerHTML = `
     <span class="diff-chip">QoS <strong>${R.summary.after.qos_outage_pct.toFixed(1)}%</strong></span>
-    <span class="kpi-delta ${diffCls}">${sign}${qosDiff.toFixed(1)} pt vs A</span>
+    <span class="delta-chip ${diffCls}">${sign}${qosDiff.toFixed(1)} pt vs A</span>
     <span class="diff-chip">★ <strong>+${R.counts.rescued}</strong></span>
     <span class="diff-chip">${R.n_evaluations} ev</span>
   `;
@@ -1154,11 +1777,11 @@ function renderDetectorDiagnostics() {
   if (!det) return;
   dom.detMsLabel.textContent = `${det.detector_ms.toFixed(1)} ms`;
   if (det.control_mask_exact) {
-    dom.detExactPill.textContent = "Mask Exact";
-    dom.detExactPill.className = "eval-pill pill-good";
+    dom.detExactPill.className = "status-badge badge-emerald";
+    dom.detExactPill.innerHTML = `<span class="status-dot"></span><span>Exact</span>`;
   } else {
-    dom.detExactPill.textContent = `FA:${det.n_false_alarms} Miss:${det.n_missed}`;
-    dom.detExactPill.className = "eval-pill pill-warn";
+    dom.detExactPill.className = "status-badge badge-amber";
+    dom.detExactPill.innerHTML = `<span class="status-dot"></span><span>FA:${det.n_false_alarms} M:${det.n_missed}</span>`;
   }
 
   const shortTag = { healthy: "OK", failed: "FAIL", partial: "PART", degraded_neighbor: "DEG" };
@@ -1182,19 +1805,19 @@ function renderLegend(data) {
     const c = data.counts;
     dom.mapFooter.innerHTML = `
       <div class="legend-items">
-        <span class="legend-item"><span class="swatch-dot" style="background:var(--ue-healthy)"></span>Healthy <strong>${c.healthy}</strong></span>
+        <span class="legend-item"><span class="swatch-dot" style="background:var(--color-slate-500)"></span>Healthy <strong>${c.healthy}</strong></span>
         <span class="legend-item"><span class="swatch-star">★</span>Rescued <strong>${c.rescued}</strong></span>
-        <span class="legend-item"><span class="swatch-dot" style="background:var(--crimson)"></span>Outage <strong>${c.outage}</strong></span>
+        <span class="legend-item"><span class="swatch-dot" style="background:var(--color-rose-400)"></span>Outage <strong>${c.outage}</strong></span>
         <span class="legend-item"><span class="swatch-tri">▲</span>Collateral <strong>${c.regressed}</strong></span>
       </div>
-      <div class="mini-hint">Click sector wedge to toggle fault · Click tower ▲ for full-site</div>
+      <div class="micro-muted font-mono">Hover UE for link metrics · Click lobe or hub to inject/clear fault</div>
     `;
   } else if (state.overlay === "sinr") {
     const pct = ((3 - -6) / 30) * 100;
     dom.mapFooter.innerHTML = `
       <div class="colorbar-wrap">
-        <span class="mini-label">SINR (dB)</span>
-        <div class="colorbar-bar" style="background: linear-gradient(90deg, #e11d48 0%, #f59e0b 32%, #38bdf8 62%, #10b981 100%);">
+        <span class="sb-mini-label">SINR (dB)</span>
+        <div class="colorbar-bar" style="background: linear-gradient(90deg, #ef4444 0%, #eab308 32%, #3b82f6 62%, #22c55e 100%);">
           <div class="colorbar-thresh" style="left:${pct.toFixed(1)}%"></div>
         </div>
         <div class="colorbar-labels"><span>−6 dB</span><span><strong>3 dB QoS</strong></span><span>+24 dB</span></div>
@@ -1203,8 +1826,8 @@ function renderLegend(data) {
     const pct = ((-100 - -115) / 50) * 100;
     dom.mapFooter.innerHTML = `
       <div class="colorbar-wrap">
-        <span class="mini-label">RSRP (dBm)</span>
-        <div class="colorbar-bar" style="background: linear-gradient(90deg, #e11d48 0%, #f59e0b 32%, #38bdf8 62%, #10b981 100%);">
+        <span class="sb-mini-label">RSRP (dBm)</span>
+        <div class="colorbar-bar" style="background: linear-gradient(90deg, #ef4444 0%, #eab308 32%, #3b82f6 62%, #22c55e 100%);">
           <div class="colorbar-thresh" style="left:${pct.toFixed(1)}%"></div>
         </div>
         <div class="colorbar-labels"><span>−115 dBm</span><span><strong>−100 dBm QoS</strong></span><span>−65 dBm</span></div>
@@ -1221,11 +1844,13 @@ function showUeTooltip(evt, ue, tooltipEl, containerEl) {
   const dSinr = ue.after.sinr_db - ue.before.sinr_db;
   const dRsrp = ue.after.rsrp_dbm - ue.before.rsrp_dbm;
   const dTp = ue.after.tp_mbps - ue.before.tp_mbps;
-  const fmtD = (v) => `<span style="color:${v > 0.05 ? "var(--emerald)" : v < -0.05 ? "var(--crimson)" : "var(--text-dim)"}">(${v > 0 ? "+" : ""}${v.toFixed(1)})</span>`;
+  const fmtD = (v) => `<span style="color:${v > 0.05 ? "var(--color-emerald-400)" : v < -0.05 ? "var(--color-rose-400)" : "var(--color-slate-500)"}">(${v > 0 ? "+" : ""}${v.toFixed(1)})</span>`;
+  const badgeCls = ue.status === "rescued" ? "badge-emerald" : ue.status === "outage" ? "badge-rose" : ue.status === "regressed" ? "badge-amber" : "badge-neutral";
+
   tooltipEl.innerHTML = `
     <div class="tt-head">
       <span class="tt-id">UE #${ue.id} · (${ue.x.toFixed(0)}m, ${ue.y.toFixed(0)}m)</span>
-      <span class="tt-badge ${ue.status}">${ue.status}</span>
+      <span class="status-badge ${badgeCls}">${ue.status}</span>
     </div>
     <div class="tt-row"><span class="tt-row-label">Serving</span><span>${ue.before.serving_name.replace("Site", "S").replace("_Sec", "·C")} → <strong>${ue.after.serving_name.replace("Site", "S").replace("_Sec", "·C")}</strong>${ue.handed_over ? `<span class="tt-ho">HO</span>` : ""}</span></div>
     <div class="tt-row"><span class="tt-row-label">SINR (≥3 dB)</span><span>${ue.before.sinr_db.toFixed(1)} → <strong>${ue.after.sinr_db.toFixed(1)}</strong> ${fmtD(dSinr)}</span></div>
@@ -1240,8 +1865,8 @@ function positionTooltip(evt, tooltipEl, containerEl) {
   const rect = containerEl.getBoundingClientRect();
   let left = evt.clientX - rect.left + 14;
   let top = evt.clientY - rect.top - 12;
-  if (left + 252 > rect.width - 8) left = evt.clientX - rect.left - 262;
-  if (top + 148 > rect.height - 8) top = rect.height - 156;
+  if (left + 268 > rect.width - 8) left = evt.clientX - rect.left - 278;
+  if (top + 154 > rect.height - 8) top = rect.height - 162;
   if (top < 8) top = 8;
   tooltipEl.style.left = `${left}px`;
   tooltipEl.style.top = `${top}px`;
@@ -1260,31 +1885,30 @@ function renderKPIs() {
   const a = data.summary.after;
   const h = data.summary.healthy_ref;
 
-  dom.evalPill.textContent = `${data.n_evaluations.toLocaleString()} eval${data.n_evaluations === 1 ? "" : "s"}`;
+  dom.evalPill.textContent = `${data.n_evaluations.toLocaleString()} ev`;
   dom.computeBadge.textContent = `${data.compute_ms.toFixed(1)} ms`;
 
   dom.kpiQosAfter.textContent = `${a.qos_outage_pct.toFixed(2)}%`;
-  setDeltaBadge(dom.kpiQosDelta, a.qos_outage_pct - b.qos_outage_pct, true, " pt");
+  const qosDelta = a.qos_outage_pct - b.qos_outage_pct;
+  dom.kpiQosDelta.textContent = `${qosDelta > 0 ? "+" : ""}${qosDelta.toFixed(2)} pt`;
+  dom.kpiQosDelta.className = `hero-delta-pill font-mono${qosDelta > 0.05 ? " bad" : ""}`;
   dom.kpiQosBefore.textContent = `${b.qos_outage_pct.toFixed(2)}%`;
   dom.kpiQosHealthy.textContent = `${h.qos_outage_pct.toFixed(2)}%`;
 
   dom.kpiRescued.textContent = `+${data.counts.rescued}`;
-  dom.kpiRegressed.textContent = `${data.counts.regressed} collateral`;
-  dom.kpiStillOut.textContent = `${data.counts.outage} / ${data.n_ues}`;
+  dom.kpiRegressed.textContent = `${data.counts.regressed} collat.`;
+  dom.kpiStillOut.textContent = `${data.counts.outage}/${data.n_ues}`;
   dom.kpiHandovers.textContent = `${data.counts.handed_over}`;
 
   dom.kpiSinrAfter.textContent = `${a.mean_sinr_db.toFixed(2)} dB`;
   setDeltaBadge(dom.kpiSinrDelta, a.mean_sinr_db - b.mean_sinr_db, false, " dB");
-  dom.kpiSinrBefore.textContent = `${b.mean_sinr_db.toFixed(2)} dB`;
-
-  dom.kpiP05After.textContent = `${a.p05_sinr_db.toFixed(2)} dB`;
-  setDeltaBadge(dom.kpiP05Delta, a.p05_sinr_db - b.p05_sinr_db, false, " dB");
-  dom.kpiP05Before.textContent = `${b.p05_sinr_db.toFixed(2)} dB`;
+  dom.kpiP05After.textContent = `${a.p05_sinr_db.toFixed(1)} dB`;
+  const p05D = a.p05_sinr_db - b.p05_sinr_db;
+  dom.kpiP05Delta.textContent = `${p05D >= 0 ? "+" : ""}${p05D.toFixed(1)}`;
 
   dom.kpiTpAfter.textContent = `${a.throughput_mbps.toFixed(1)} Mbps`;
-  setDeltaBadge(dom.kpiTpDelta, a.throughput_mbps - b.throughput_mbps, false, "");
-  dom.kpiTpBefore.textContent = `${b.throughput_mbps.toFixed(1)} Mbps`;
-
+  setDeltaBadge(dom.kpiTpDelta, a.throughput_mbps - b.throughput_mbps, false, " Mbps");
+  dom.kpiEvalsCorner.textContent = data.n_evaluations.toLocaleString();
   dom.kpiEvals.textContent = data.n_evaluations.toLocaleString();
   dom.kpiRlfAfter.textContent = `${a.rlf_pct.toFixed(2)}%`;
 }
@@ -1337,7 +1961,7 @@ function renderPpoTrace() {
     return;
   }
   dom.ppoTraceBox.classList.remove("hidden");
-  dom.btnPpoBest.classList.toggle("active", state.ppoStep === null);
+  dom.btnPpoBest.className = state.ppoStep === null ? "btn-primary btn-2xs" : "btn-secondary btn-2xs";
   dom.ppoTraceSteps.innerHTML = "";
   for (const st of trace) {
     const isSelected = state.ppoStep === st.step || (state.ppoStep === null && st.is_best);
@@ -1360,43 +1984,53 @@ function renderRfCellsPanel() {
   dom.rfCellsList.innerHTML = "";
   const isManual = state.modelId === "manual";
 
-  if (isManual) {
-    // Interactive per-cell Tilt buttons + Tx Power slider!
-    for (const c of data.cells) {
-      const card = document.createElement("div");
-      card.className = `rf-manual-card${c.fault_state === "failed" ? " row-failed" : c.fault_state === "partial" ? " row-partial" : ""}`;
-      card.addEventListener("mouseenter", () => setHighlightedCell(c.cell_idx));
-      card.addEventListener("mouseleave", () => setHighlightedCell(null));
+  // 3 Sites × 3 Sectors Bento Deck
+  for (const site of state.meta.sites) {
+    const siteCard = document.createElement("div");
+    siteCard.className = "site-col-card";
+    const sCells = data.cells.filter((c) => c.site_idx === site.site_idx);
+    const anyFault = sCells.some((c) => c.fault_state !== "healthy");
+
+    siteCard.innerHTML = `
+      <div class="site-col-head">
+        <span class="site-col-title">${site.name}</span>
+        <span class="status-badge ${anyFault ? "badge-rose" : "badge-emerald"} font-mono"><span class="status-dot"></span>${anyFault ? "FAULT" : `${site.z}m OK`}</span>
+      </div>
+    `;
+
+    for (const c of sCells) {
+      const tile = document.createElement("div");
+      const stateCls = c.fault_state === "failed" ? " row-failed" : c.fault_state === "partial" ? " row-partial" : "";
+      tile.className = `cell-tile${isManual ? "" : " clickable"}${stateCls}`;
+      tile.addEventListener("mouseenter", () => setHighlightedCell(c.cell_idx));
+      tile.addEventListener("mouseleave", () => setHighlightedCell(null));
+      if (!isManual) tile.addEventListener("click", () => handleCellClick(c.cell_idx));
 
       const top = document.createElement("div");
-      top.className = "rmc-top";
+      top.className = "cell-tile-top";
+      const loadDelta = c.load_after - c.load_before;
       top.innerHTML = `
-        <span class="rf-cell-name">
-          <span class="cell-color-dot" style="background:${CELL_COLORS[c.cell_idx]}"></span>
-          ${c.cell_name.replace("Site", "S").replace("_Sec", "·C")}
-        </span>
-        <span class="rf-load">${c.load_after} UEs · ${c.fault_state === "failed" ? "--" : `${c.mean_sinr_after.toFixed(1)} dB`}</span>
+        <span class="rf-cell-name"><span class="cell-color-dot" style="background:${CELL_COLORS[c.cell_idx]}"></span>Sec ${c.sector_idx} (${c.yaw_deg}°)</span>
+        <span class="micro-muted font-mono">${c.load_after} UEs (${loadDelta > 0 ? `+${loadDelta}` : loadDelta}) · ${c.fault_state === "failed" ? "--" : `${c.mean_sinr_after.toFixed(1)}dB`}</span>
       `;
-      card.appendChild(top);
+      tile.appendChild(top);
 
       if (c.fault_state === "failed") {
-        const tag = document.createElement("div");
-        tag.className = "rf-fault-tag";
-        tag.textContent = "FAILED (−100 dBm) · Click cell on map to restore";
-        card.appendChild(tag);
+        const msg = document.createElement("div");
+        msg.className = "font-mono";
+        msg.style.cssText = "font-size:0.68rem;font-weight:700;color:var(--color-rose-400)";
+        msg.textContent = "FAILED (−100 dBm) · Click lobe to restore";
+        tile.appendChild(msg);
       } else if (c.fault_state === "partial") {
-        const tag = document.createElement("div");
-        tag.className = "rf-partial-tag";
-        tag.textContent = `PARTIAL FAULT (${c.power_after.toFixed(0)} dBm locked) · Click map to restore`;
-        card.appendChild(tag);
-      } else {
-        const controls = document.createElement("div");
-        controls.className = "rmc-controls";
-
-        // Tilt selector row
+        const msg = document.createElement("div");
+        msg.className = "font-mono";
+        msg.style.cssText = "font-size:0.68rem;font-weight:700;color:var(--color-amber-400)";
+        msg.textContent = `PARTIAL (${c.power_after.toFixed(0)} dBm locked) · Click lobe to restore`;
+        tile.appendChild(msg);
+      } else if (isManual) {
         const tiltRow = document.createElement("div");
         tiltRow.className = "rmc-tilt-row";
-        tiltRow.innerHTML = `<span class="mini-label">Tilt</span>`;
+        tiltRow.innerHTML = `<span class="sb-mini-label">Tilt</span>`;
         const pills = document.createElement("div");
         pills.className = "tilt-pills";
         for (const tVal of state.meta.tilt_levels) {
@@ -1411,13 +2045,12 @@ function renderRfCellsPanel() {
           pills.appendChild(btn);
         }
         tiltRow.appendChild(pills);
-        controls.appendChild(tiltRow);
+        tile.appendChild(tiltRow);
 
-        // Power slider row
         const powRow = document.createElement("div");
         powRow.className = "rmc-power-row";
         const lbl = document.createElement("span");
-        lbl.className = "mini-label";
+        lbl.className = "sb-mini-label";
         lbl.textContent = "Tx";
         const slider = document.createElement("input");
         slider.type = "range";
@@ -1436,53 +2069,41 @@ function renderRfCellsPanel() {
           valSpan.textContent = `${v.toFixed(1)} dBm`;
           runActiveMode();
         });
-
         powRow.appendChild(lbl);
         powRow.appendChild(slider);
         powRow.appendChild(valSpan);
-        controls.appendChild(powRow);
+        tile.appendChild(powRow);
+      } else {
+        const dTilt = c.tilt_after - c.tilt_before;
+        const dPow = c.power_after - c.power_before;
+        const tiltCls = dTilt < -0.1 ? "rf-uptilt" : dTilt > 0.1 ? "rf-downtilt" : "";
+        const powCls = Math.abs(dPow) > 0.2 ? "rf-changed" : "";
+        const tiltArrow = dTilt < -0.1 ? "▲" : dTilt > 0.1 ? "▼" : "·";
+        const pctPow = Math.max(4, Math.min(100, ((c.power_after - 34) / 14) * 100));
 
-        card.appendChild(controls);
+        const met = document.createElement("div");
+        met.className = "cell-tile-metrics";
+        met.innerHTML = `
+          <span class="${tiltCls}">Tilt ${tiltArrow} ${c.tilt_before.toFixed(0)}° → ${c.tilt_after.toFixed(0)}°</span>
+          <span class="${powCls}">${c.power_before.toFixed(0)} → ${c.power_after.toFixed(1)} dBm</span>
+        `;
+        tile.appendChild(met);
+
+        const bar = document.createElement("div");
+        bar.className = "power-bar-track";
+        bar.innerHTML = `<div class="power-bar-fill" style="width:${pctPow.toFixed(1)}%;background:${CELL_COLORS[c.cell_idx]}"></div>`;
+        tile.appendChild(bar);
       }
 
-      dom.rfCellsList.appendChild(card);
+      siteCard.appendChild(tile);
     }
-    return;
-  }
 
-  // Read-only RF telemetry table (clicking a row toggles fault on that cell)
-  for (const c of data.cells) {
-    const row = document.createElement("div");
-    row.className = `rf-cell-row${c.fault_state === "failed" ? " row-failed" : c.fault_state === "partial" ? " row-partial" : ""}`;
-    const dTilt = c.tilt_after - c.tilt_before;
-    const dPow = c.power_after - c.power_before;
-    const tiltCls = dTilt < -0.1 ? "rf-uptilt" : dTilt > 0.1 ? "rf-downtilt" : "";
-    const powCls = Math.abs(dPow) > 0.2 ? "rf-changed" : "";
-    const tiltArrow = dTilt < -0.1 ? "▲" : dTilt > 0.1 ? "▼" : "·";
-
-    const paramHtml =
-      c.fault_state === "failed"
-        ? `<span class="rf-fault-tag">FAILED (−100 dBm)</span>`
-        : c.fault_state === "partial"
-          ? `<span class="rf-partial-tag">PARTIAL (${c.power_after.toFixed(0)} dBm)</span>`
-          : `<div class="rf-param-col"><span class="${tiltCls}">${tiltArrow} ${c.tilt_before.toFixed(0)}° → ${c.tilt_after.toFixed(0)}°</span><span class="${powCls}">${c.power_before.toFixed(0)} → ${c.power_after.toFixed(1)} dBm</span></div>`;
-
-    const loadDelta = c.load_after - c.load_before;
-    row.innerHTML = `
-      <span class="rf-cell-name"><span class="cell-color-dot" style="background:${CELL_COLORS[c.cell_idx]}"></span>${c.cell_name.replace("Site", "S").replace("_Sec", "·C")}</span>
-      ${paramHtml}
-      <span class="rf-load">${c.load_after} UEs (${loadDelta > 0 ? `+${loadDelta}` : loadDelta})</span>
-      <span class="rf-load">${c.fault_state === "failed" ? "--" : `${c.mean_sinr_after.toFixed(1)}dB`}</span>
-    `;
-    row.addEventListener("mouseenter", () => setHighlightedCell(c.cell_idx));
-    row.addEventListener("mouseleave", () => setHighlightedCell(null));
-    row.addEventListener("click", () => handleCellClick(c.cell_idx));
-    dom.rfCellsList.appendChild(row);
+    dom.rfCellsList.appendChild(siteCard);
   }
 }
 
 // ============================================================================
-// TAB 2: Frozen Benchmark Explorer (Pure SVG Interactive Charts + Tables)
+// VIEW 2: Frozen Benchmark Explorer (Zero-Library Pure SVG & Pattern 5)
 // ============================================================================
 async function loadAndRenderBenchmarks() {
   if (!state.benchmarks) {
@@ -1497,7 +2118,6 @@ function renderBenchmarks() {
   const B = state.benchmarks;
   const otype = state.benchOutageType;
 
-  // 1. Horizontal Bar Chart: Final Comparison
   const niceNames = {
     no_action: "No Action",
     max_power: "Max Power (48 dBm)",
@@ -1512,42 +2132,37 @@ function renderBenchmarks() {
     hybrid_206: "Hybrid PPO+SA (206)",
   };
   const barColors = {
-    no_action: "#64748b",
-    max_power: "#f43f5e",
-    greedy_tilt: "#f59e0b",
-    random_search_2000: "#38bdf8",
-    simulated_annealing_2000: "#a78bfa",
-    ppo_v3_last: "#0ea5e9",
-    ppo_v3_best5: "#10b981",
-    hybrid_26: "#34d399",
-    hybrid_51: "#10b981",
-    hybrid_96: "#059669",
-    hybrid_206: "#047857",
+    no_action: "var(--color-slate-500)",
+    max_power: "var(--color-rose-400)",
+    greedy_tilt: "var(--color-amber-400)",
+    random_search_2000: "var(--color-sky-400)",
+    simulated_annealing_2000: "var(--color-violet-400)",
+    ppo_v3_last: "var(--color-sky-300)",
+    ppo_v3_best5: "var(--color-emerald-400)",
+    hybrid_26: "var(--color-emerald-400)",
+    hybrid_51: "var(--color-emerald-400)",
+    hybrid_96: "var(--color-emerald-500)",
+    hybrid_206: "var(--color-emerald-500)",
   };
-  const compRows = B.comparison.filter((r) => r.outage_type === otype);
-  const maxVal = Math.max(40, ...compRows.map((r) => r.mean + r.std));
-  const rowH = 26;
-  const padL = 185;
-  const padR = 72;
-  const svgW = 560;
-  const svgH = compRows.length * rowH + 34;
 
-  let barsSvg = `<svg class="bench-svg" viewBox="0 0 ${svgW} ${svgH}">`;
-  for (let tick = 0; tick <= 40; tick += 10) {
-    const x = padL + (tick / maxVal) * (svgW - padL - padR);
-    barsSvg += `<line x1="${x}" y1="8" x2="${x}" y2="${svgH - 22}" stroke="var(--grid-line)" />`;
-    barsSvg += `<text x="${x}" y="${svgH - 6}" text-anchor="middle" fill="var(--text-dim)" font-family="var(--font-mono)" font-size="10">${tick}%</text>`;
-  }
-  compRows.forEach((r, idx) => {
-    const y = 12 + idx * rowH;
-    const w = (r.mean / maxVal) * (svgW - padL - padR);
-    const col = barColors[r.method] || "#38bdf8";
-    barsSvg += `<text x="${padL - 8}" y="${y + 13}" text-anchor="end" fill="var(--text)" font-size="11" font-weight="600">${niceNames[r.method] || r.method}</text>`;
-    barsSvg += `<rect x="${padL}" y="${y + 2}" width="${w.toFixed(1)}" height="16" rx="4" fill="${col}" fill-opacity="0.88"><title>${niceNames[r.method] || r.method}: ${r.mean.toFixed(2)} ± ${r.std.toFixed(2)}%</title></rect>`;
-    barsSvg += `<text x="${(padL + w + 6).toFixed(1)}" y="${y + 13}" fill="var(--text-muted)" font-family="var(--font-mono)" font-size="10.5">${r.mean.toFixed(2)} ± ${r.std.toFixed(2)}%</text>`;
-  });
-  barsSvg += `</svg>`;
-  dom.chartComparison.innerHTML = barsSvg;
+  // Pattern 5: Horizontal Progress Breakdown Comparison
+  const compRows = B.comparison.filter((r) => r.outage_type === otype);
+  const maxVal = Math.max(40, ...compRows.map((r) => r.mean));
+  dom.chartComparison.innerHTML = compRows
+    .map((r) => {
+      const pct = Math.max(4, Math.min(100, (r.mean / maxVal) * 100));
+      return `
+        <div class="prog-row">
+          <div class="prog-top">
+            <span class="prog-name">${niceNames[r.method] || r.method}</span>
+            <span class="prog-val font-mono">${r.mean.toFixed(2)} ± ${r.std.toFixed(2)}%</span>
+          </div>
+          <div class="prog-track">
+            <div class="prog-fill" style="width:${pct.toFixed(1)}%;background:${barColors[r.method] || "var(--color-brand-500)"}"></div>
+          </div>
+        </div>`;
+    })
+    .join("");
 
   // Bootstrap table
   const bootRows = B.bootstrap.filter((r) => r.outage_type === otype);
@@ -1557,7 +2172,7 @@ function renderBenchmarks() {
       <tbody>
         ${bootRows
           .map((r) => {
-            const cls = r.mean_diff_pp < 0 ? "color:var(--emerald)" : r.ci95_low_pp > 0 ? "color:var(--crimson)" : "color:var(--text-muted)";
+            const cls = r.mean_diff_pp < 0 ? "color:var(--color-emerald-400)" : r.ci95_low_pp > 0 ? "color:var(--color-rose-400)" : "color:var(--color-slate-400)";
             return `<tr><td>${niceNames[r.method] || r.method}</td><td>${niceNames[r.comparator] || r.comparator}</td><td style="${cls};font-weight:700">${r.mean_diff_pp > 0 ? "+" : ""}${r.mean_diff_pp.toFixed(2)}</td><td>[${r.ci95_low_pp.toFixed(2)}, ${r.ci95_high_pp.toFixed(2)}]</td></tr>`;
           })
           .join("")}
@@ -1565,14 +2180,13 @@ function renderBenchmarks() {
     </table>
   `;
 
-  // 2. Log-Scale Budget Curve SVG
+  // Pure SVG Log-Scale Budget Curve (adapts to all 10 theme states)
   const bRows = B.budget_curve.filter((r) => r.outage_type === otype);
   const seriesColors = {
-    random_search: "#38bdf8",
-    coordinate_descent: "#f59e0b",
-    simulated_annealing: "#a78bfa",
-    hybrid_ppo_v3_sa: "#10b981",
-    ppo_v3_best5: "#10b981",
+    random_search: "var(--color-sky-400)",
+    coordinate_descent: "var(--color-amber-400)",
+    simulated_annealing: "var(--color-violet-400)",
+    hybrid_ppo_v3_sa: "var(--color-emerald-400)",
   };
   const seriesLabels = {
     random_search: "Random Search",
@@ -1587,44 +2201,42 @@ function renderBenchmarks() {
     byMethod.get(key).push(r);
   }
   const cw = 560;
-  const ch = 260;
-  const mL = 44; const mR = 16; const mT = 22; const mB = 42;
+  const ch = 265;
+  const mL = 44; const mR = 16; const mT = 24; const mB = 42;
   const logMin = Math.log10(4); const logMax = Math.log10(2600);
   const sx = (b) => mL + ((Math.log10(b) - logMin) / (logMax - logMin)) * (cw - mL - mR);
   const sy = (q) => mT + (1 - Math.max(0, Math.min(40, q)) / 40) * (ch - mT - mB);
 
   let budSvg = `<svg class="bench-svg" viewBox="0 0 ${cw} ${ch}">`;
   for (const q of [0, 10, 20, 30, 40]) {
-    budSvg += `<line x1="${mL}" y1="${sy(q)}" x2="${cw - mR}" y2="${sy(q)}" stroke="var(--grid-line)" />`;
-    budSvg += `<text x="${mL - 6}" y="${sy(q) + 3}" text-anchor="end" fill="var(--text-dim)" font-family="var(--font-mono)" font-size="10">${q}%</text>`;
+    budSvg += `<line x1="${mL}" y1="${sy(q)}" x2="${cw - mR}" y2="${sy(q)}" stroke="var(--app-border)" />`;
+    budSvg += `<text x="${mL - 6}" y="${sy(q) + 3}" text-anchor="end" fill="var(--color-slate-500)" font-family="var(--font-mono)" font-size="10">${q}%</text>`;
   }
   for (const b of [5, 10, 25, 50, 100, 200, 500, 2000]) {
-    budSvg += `<line x1="${sx(b)}" y1="${mT}" x2="${sx(b)}" y2="${ch - mB}" stroke="var(--grid-line)" />`;
-    budSvg += `<text x="${sx(b)}" y="${ch - mB + 14}" text-anchor="middle" fill="var(--text-dim)" font-family="var(--font-mono)" font-size="9.5">${b}</text>`;
+    budSvg += `<line x1="${sx(b)}" y1="${mT}" x2="${sx(b)}" y2="${ch - mB}" stroke="var(--app-border)" />`;
+    budSvg += `<text x="${sx(b)}" y="${ch - mB + 14}" text-anchor="middle" fill="var(--color-slate-500)" font-family="var(--font-mono)" font-size="9.5">${b}</text>`;
   }
-  budSvg += `<text x="${(mL + cw - mR) / 2}" y="${ch - 6}" text-anchor="middle" fill="var(--text-muted)" font-size="10.5">Network Evaluations (log scale)</text>`;
+  budSvg += `<text x="${(mL + cw - mR) / 2}" y="${ch - 6}" text-anchor="middle" fill="var(--color-slate-400)" font-size="10.5">Network Evaluations (log scale)</text>`;
 
   for (const [m, pts] of byMethod.entries()) {
     const sorted = [...pts].sort((a, b) => a.budget - b.budget);
-    const col = seriesColors[m] || "#38bdf8";
+    const col = seriesColors[m] || "var(--color-brand-400)";
     const poly = sorted.map((p) => `${sx(p.budget).toFixed(1)},${sy(p.qos_outage_pct).toFixed(1)}`).join(" ");
     budSvg += `<polyline points="${poly}" fill="none" stroke="${col}" stroke-width="${m === "hybrid_ppo_v3_sa" ? 2.8 : 2}" />`;
     for (const p of sorted) {
-      const isPpo6 = p.budget === 6;
-      budSvg += `<circle cx="${sx(p.budget).toFixed(1)}" cy="${sy(p.qos_outage_pct).toFixed(1)}" r="${isPpo6 ? 5 : 3.5}" fill="${col}" stroke="var(--surface)" stroke-width="1.2"><title>${seriesLabels[m] || m} @ ${p.budget} evals: ${p.qos_outage_pct.toFixed(2)}% QoS outage</title></circle>`;
+      budSvg += `<circle cx="${sx(p.budget).toFixed(1)}" cy="${sy(p.qos_outage_pct).toFixed(1)}" r="${p.budget === 6 ? 5 : 3.5}" fill="${col}" stroke="var(--app-surface)" stroke-width="1.2"><title>${seriesLabels[m] || m} @ ${p.budget} evals: ${p.qos_outage_pct.toFixed(2)}%</title></circle>`;
     }
   }
-  // Inline legend
-  let lx = mL + 6;
+  let lx = mL + 4;
   for (const [m, lbl] of Object.entries(seriesLabels)) {
     budSvg += `<rect x="${lx}" y="4" width="9" height="9" rx="2" fill="${seriesColors[m]}" />`;
-    budSvg += `<text x="${lx + 13}" y="12" fill="var(--text-muted)" font-size="10.5" font-weight="600">${lbl}</text>`;
+    budSvg += `<text x="${lx + 13}" y="12" fill="var(--color-slate-300)" font-size="10.5" font-weight="600">${lbl}</text>`;
     lx += 126;
   }
   budSvg += `</svg>`;
   dom.chartBudget.innerHTML = budSvg;
 
-  // 3. Closed-Loop + Detector v3 tables
+  // Closed-Loop + Detector tables
   dom.benchClosedLoop.innerHTML = `
     <table class="bench-table">
       <thead><tr><th>Outage</th><th>Oracle QoS</th><th>Detected QoS</th><th>Gap</th><th>Ctrl Exact</th></tr></thead>
@@ -1632,7 +2244,7 @@ function renderBenchmarks() {
         ${B.closed_loop
           .map(
             (r) =>
-              `<tr><td>${r.outage_type}</td><td>${r.oracle_qos_mean.toFixed(2)} ± ${r.oracle_qos_std.toFixed(2)}%</td><td>${r.detected_qos_mean.toFixed(2)} ± ${r.detected_qos_std.toFixed(2)}%</td><td style="color:var(--emerald);font-weight:700">${r.qos_gap_pct > 0 ? "+" : ""}${r.qos_gap_pct.toFixed(2)} pt</td><td><strong>${r.control_exact_pct.toFixed(1)}%</strong></td></tr>`
+              `<tr><td>${r.outage_type}</td><td>${r.oracle_qos_mean.toFixed(2)} ± ${r.oracle_qos_std.toFixed(2)}%</td><td>${r.detected_qos_mean.toFixed(2)} ± ${r.detected_qos_std.toFixed(2)}%</td><td style="color:var(--color-emerald-400);font-weight:700">${r.qos_gap_pct > 0 ? "+" : ""}${r.qos_gap_pct.toFixed(2)} pt</td><td><strong>${r.control_exact_pct.toFixed(1)}%</strong></td></tr>`
           )
           .join("")}
       </tbody>
@@ -1647,14 +2259,13 @@ function renderBenchmarks() {
         ${detRf
           .map(
             (r) =>
-              `<tr><td><strong>${r.class}</strong></td><td>${Number(r.precision).toFixed(3)}</td><td>${Number(r.recall).toFixed(3)}</td><td style="color:var(--accent);font-weight:700">${Number(r.f1).toFixed(3)}</td><td>${r.support}</td></tr>`
+              `<tr><td><strong>${r.class}</strong></td><td>${Number(r.precision).toFixed(3)}</td><td>${Number(r.recall).toFixed(3)}</td><td style="color:var(--color-brand-400);font-weight:700">${Number(r.f1).toFixed(3)}</td><td>${r.support}</td></tr>`
           )
           .join("")}
       </tbody>
     </table>
   `;
 
-  // 4. Stress tests & Ablation
   const stressPpo = B.stress.filter((r) => r.method === "ppo_v3_best5" && (r.outage_type === otype || r.stress === "double_cell"));
   dom.benchStress.innerHTML = `
     <table class="bench-table">
@@ -1663,7 +2274,7 @@ function renderBenchmarks() {
         ${stressPpo
           .map(
             (r) =>
-              `<tr><td>${r.stress}</td><td>${r.setting}</td><td><strong>${Number(r.qos_mean).toFixed(2)}%</strong></td><td style="color:var(--emerald);font-weight:700">−${Number(r.qos_gain_vs_no_action).toFixed(2)} pt</td></tr>`
+              `<tr><td>${r.stress}</td><td>${r.setting}</td><td><strong>${Number(r.qos_mean).toFixed(2)}%</strong></td><td style="color:var(--color-emerald-400);font-weight:700">−${Number(r.qos_gain_vs_no_action).toFixed(2)} pt</td></tr>`
           )
           .join("")}
       </tbody>
@@ -1685,7 +2296,6 @@ function renderBenchmarks() {
     </table>
   `;
 
-  // 5. Official Figures Gallery
   dom.benchFigures.innerHTML = "";
   const priorityFigs = B.figures.filter((f) => f.startsWith("final_") || f.includes("detector_v3") || f.includes("ablation") || f.includes("learning_curve_ppo_v3"));
   for (const fname of priorityFigs) {
@@ -1702,6 +2312,6 @@ function renderBenchmarks() {
 }
 
 init().catch((err) => {
-  console.error("Failed to initialize 5G SON NOC GUI:", err);
+  console.error("Failed to initialize RL·SON NOC Workspace:", err);
   dom.modelInsightText.textContent = `Initialization error: ${err.message}`;
 });

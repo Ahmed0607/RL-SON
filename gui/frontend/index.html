@@ -1,548 +1,738 @@
-<!DOCTYPE html>
-<html lang="en" data-theme="dark">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>5G Self-Healing SON · Interactive NOC Visualizer</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/static/styles.css" />
-</head>
-<body>
-  <div class="app-shell">
-    <!-- Top Telemetry Bar -->
-    <header class="topbar">
-      <div class="brand">
-        <div class="brand-pulse" aria-hidden="true"></div>
-        <div>
-          <h1 class="brand-title">5G Self-Healing SON <span class="brand-sub">Interactive NOC</span></h1>
-          <div class="brand-specs">3.5 GHz · 20 MHz · 3 Sites × 3 Sectors · QoS: SINR ≥ 3 dB &amp; RSRP ≥ −100 dBm</div>
-        </div>
-      </div>
+<!doctype html>
+<html lang="en" dir="ltr" class="dark" data-theme="dark" data-palette="monochrome" data-font-scale="default">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#09090b" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Climate+Crisis&family=DM+Sans:ital,opsz,wght@0,9..40,400..800;1,9..40,400..700&family=JetBrains+Mono:wght@400;500;600;700;800&family=Zain:ital,wght@0,200;0,300;0,400;0,700;0,800;0,900;1,300;1,400&display=swap"
+      rel="stylesheet"
+    />
+    <title>RL·SON · 5G Self-Healing SON Workspace</title>
+    <link rel="stylesheet" href="/static/styles.css" />
+  </head>
+  <body>
+    <div id="app-root" class="app-root">
+      <!-- Mobile sidebar scrim -->
+      <div id="sidebar-scrim" class="sidebar-scrim hidden" aria-hidden="true"></div>
 
-      <!-- Top-level View Tabs -->
-      <nav class="main-tabs" aria-label="Primary Views">
-        <button type="button" class="main-tab active" data-tab="noc">Live NOC Simulator</button>
-        <button type="button" class="main-tab" data-tab="benchmarks">Frozen Benchmarks (v3-final)</button>
-      </nav>
-
-      <div class="topbar-controls">
-        <label class="layout-picker" id="layout-picker-wrap">
-          <span class="control-label">UE Layout</span>
-          <select id="layout-select" aria-label="Select UE Layout Seed"></select>
-          <span id="layout-split-badge" class="split-badge split-test">Test (Unseen)</span>
-        </label>
-
-        <button id="theme-toggle" class="icon-btn" type="button" title="Toggle Dark NOC / Projector Light Mode">
-          <span id="theme-icon">☀</span>
-          <span id="theme-label">Projector Light</span>
-        </button>
-      </div>
-    </header>
-
-    <!-- =====================================================================
-         TAB 1: LIVE NOC SIMULATOR
-         ===================================================================== -->
-    <div id="view-noc" class="view-container">
-      <!-- 4-Step Story Mode Timeline -->
-      <div class="story-bar" aria-label="4-Step Closed-Loop Story Mode">
-        <span class="story-tag">STORY MODE</span>
-        <div class="story-steps" id="story-steps">
-          <button type="button" class="story-step" data-story="1">
-            <span class="st-num">1</span> Healthy Network
-          </button>
-          <span class="story-arrow">→</span>
-          <button type="button" class="story-step" data-story="2">
-            <span class="st-num">2</span> Inject Outage
-          </button>
-          <span class="story-arrow">→</span>
-          <button type="button" class="story-step" data-story="3">
-            <span class="st-num">3</span> Run Detector v3
-          </button>
-          <span class="story-arrow">→</span>
-          <button type="button" class="story-step active" data-story="4">
-            <span class="st-num">4</span> Self-Heal (PPO v3)
+      <!-- ===================================================================
+           FIXED COLLAPSIBLE SIDEBAR (w-64 / 280px, .stakent-sidebar)
+           =================================================================== -->
+      <aside id="sidebar" class="stakent-sidebar sidebar" aria-label="Control Navigation">
+        <!-- Brand Header (h-[70px]) -->
+        <div class="sidebar-head">
+          <div class="brand-lockup">
+            <div class="brand-mark" aria-hidden="true">
+              <svg viewBox="0 0 28 28" width="22" height="22" fill="none">
+                <path d="M14 4L23 22H5L14 4Z" stroke="currentColor" stroke-width="2.1" stroke-linejoin="round" />
+                <circle cx="14" cy="15.5" r="2.2" fill="currentColor" />
+                <path d="M9.5 11.5a6.5 6.5 0 0 1 9 0" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" opacity="0.65" />
+              </svg>
+            </div>
+            <div class="brand-text-wrap">
+              <span class="brand-wordmark" data-brand-wordmark="true">RL·SON</span>
+              <span class="brand-caption" data-i18n="brandCaption">5G Self-Healing SON</span>
+            </div>
+          </div>
+          <button
+            id="btn-sidebar-collapse"
+            type="button"
+            class="icon-square-btn"
+            title="Toggle Sidebar (Ctrl+B)"
+            aria-label="Collapse sidebar"
+          >
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="3" width="18" height="18" rx="3" />
+              <line x1="9" y1="3" x2="9" y2="21" />
+              <polyline points="15 9 12 12 15 15" />
+            </svg>
           </button>
         </div>
-        <div class="story-actions">
-          <button type="button" id="btn-story-next" class="story-next-btn">Next Step →</button>
-          <span id="healthy-opt-badge" class="healthy-opt-badge hidden">Optimizing Healthy Baseline</span>
-        </div>
-      </div>
 
-      <!-- Main 3-Column NOC Workspace -->
-      <main class="workspace">
-        <!-- LEFT: Fault Injection + Detector v3 + Full Model Switcher -->
-        <aside class="panel panel-left">
-          <!-- Section 1: Fault Injection -->
-          <section class="panel-section">
-            <div class="section-header">
-              <h2>1. Fault Scenario</h2>
-              <button id="btn-reset-healthy" class="text-btn" type="button">Reset All Healthy</button>
+        <!-- Recessed Workspace Pill Switcher (.stakent-pill-track) -->
+        <div class="sidebar-mode-wrap">
+          <div class="stakent-pill-track workspace-pill-track" role="tablist" aria-label="Workspace Views">
+            <button type="button" class="ws-pill-btn stakent-pill-active" data-tab="noc" role="tab" aria-selected="true" data-i18n="tabNoc">
+              Live NOC
+            </button>
+            <button type="button" class="ws-pill-btn" data-tab="benchmarks" role="tab" aria-selected="false" data-i18n="tabBench">
+              Benchmarks
+            </button>
+          </div>
+        </div>
+
+        <!-- Scrollable Control Rail -->
+        <div class="sidebar-scroll">
+          <!-- Group 1: Fault Scenario -->
+          <section class="sb-group">
+            <div class="sb-group-head">
+              <span class="sb-group-title" data-i18n="secFault">1. Fault Scenario</span>
+              <button id="btn-reset-healthy" type="button" class="sb-link-btn" data-i18n="btnReset">Reset</button>
             </div>
 
             <div class="preset-grid" id="fault-presets">
-              <button type="button" class="preset-btn" data-preset="healthy">Healthy</button>
-              <button type="button" class="preset-btn active" data-preset="single_cell">Single Cell</button>
-              <button type="button" class="preset-btn" data-preset="full_site">Full Site</button>
-              <button type="button" class="preset-btn" data-preset="double_cell">Double Cell</button>
-              <button type="button" class="preset-btn" data-preset="partial">Partial −20 dB</button>
+              <button type="button" class="preset-btn" data-preset="healthy" data-i18n="presetHealthy">Healthy</button>
+              <button type="button" class="preset-btn active" data-preset="single_cell" data-i18n="presetSingle">Single</button>
+              <button type="button" class="preset-btn" data-preset="full_site" data-i18n="presetSite">Full Site</button>
+              <button type="button" class="preset-btn" data-preset="double_cell" data-i18n="presetDouble">Double</button>
+              <button type="button" class="preset-btn" data-preset="partial" data-i18n="presetPartial">−20 dB</button>
             </div>
 
-            <div class="click-mode-row">
-              <span class="mini-label">Map Click:</span>
-              <div class="segmented segmented-sm" id="click-mode-group">
-                <button type="button" class="seg-btn active" data-mode="toggle_fail">Fail Cell</button>
-                <button type="button" class="seg-btn" data-mode="toggle_site">Fail Site</button>
-                <button type="button" class="seg-btn" data-mode="toggle_partial">−20 dB</button>
+            <div class="sb-inline-row">
+              <span class="sb-mini-label" data-i18n="lblMapClick">Map Click</span>
+              <div class="seg-track seg-sm" id="click-mode-group">
+                <button type="button" class="seg-btn active" data-mode="toggle_fail">Cell</button>
+                <button type="button" class="seg-btn" data-mode="toggle_site">Site</button>
+                <button type="button" class="seg-btn" data-mode="toggle_partial">−20dB</button>
               </div>
             </div>
 
-            <!-- 3x3 Cell Status Matrix synced with Map -->
-            <div class="cell-matrix" id="cell-matrix" aria-label="9-Cell Fault Toggle Matrix"></div>
+            <div class="cell-matrix" id="cell-matrix" aria-label="9-Cell Fault Matrix"></div>
           </section>
 
-          <!-- Section 2: Closed-Loop Detector v3 & Stress Controls -->
-          <section class="panel-section">
-            <div class="section-header">
-              <h2>2. Detector v3 &amp; Conditions</h2>
-              <span id="det-exact-pill" class="eval-pill">Exact</span>
+          <!-- Group 2: Closed-Loop Detector v3 & Stress Conditions -->
+          <section class="sb-group">
+            <div class="sb-group-head">
+              <span class="sb-group-title" data-i18n="secDetector">2. Detector v3 &amp; RF Env</span>
+              <span id="det-exact-pill" class="status-badge badge-emerald"><span class="status-dot"></span><span>Exact</span></span>
             </div>
 
-            <div class="cond-row">
-              <span class="mini-label">Control Mask:</span>
-              <div class="segmented segmented-sm" id="mask-source-group">
+            <div class="sb-inline-row">
+              <span class="sb-mini-label" data-i18n="lblMask">Mask</span>
+              <div class="seg-track seg-sm" id="mask-source-group">
                 <button type="button" class="seg-btn active" data-mask="oracle">Oracle</button>
                 <button type="button" class="seg-btn" data-mask="detector_v3">Detector v3</button>
               </div>
             </div>
 
-            <div class="cond-row">
-              <span class="mini-label">Meas. Noise:</span>
-              <div class="segmented segmented-sm" id="noise-group">
+            <div class="sb-inline-row">
+              <span class="sb-mini-label" data-i18n="lblNoise">Noise</span>
+              <div class="seg-track seg-sm" id="noise-group">
                 <button type="button" class="seg-btn" data-noise="0">0 dB</button>
                 <button type="button" class="seg-btn active" data-noise="1.5">1.5 dB</button>
                 <button type="button" class="seg-btn" data-noise="3">3.0 dB</button>
               </div>
             </div>
 
-            <div class="cond-row">
-              <span class="mini-label">UE Density:</span>
-              <div class="segmented segmented-sm" id="density-group">
+            <div class="sb-inline-row">
+              <span class="sb-mini-label" data-i18n="lblDensity">UEs</span>
+              <div class="seg-track seg-sm" id="density-group">
                 <button type="button" class="seg-btn" data-density="50">50%</button>
                 <button type="button" class="seg-btn" data-density="75">75%</button>
                 <button type="button" class="seg-btn active" data-density="100">100%</button>
               </div>
             </div>
 
-            <!-- Compact 9-cell Detector Diagnosis Strip -->
-            <div class="det-diag-box" id="det-diag-box">
-              <div class="subcontrol-header">
-                <span class="mini-label">RF Detector v3 (True vs Pred)</span>
-                <span id="det-ms-label" class="mini-hint">-- ms</span>
+            <div class="inset-tile det-box">
+              <div class="inset-head">
+                <span class="sb-mini-label">True vs. RF Pred</span>
+                <span id="det-ms-label" class="font-mono micro-muted">-- ms</span>
               </div>
               <div class="det-grid" id="det-grid"></div>
             </div>
           </section>
 
-          <!-- Section 3: Full Model Switcher -->
-          <section class="panel-section model-section">
-            <div class="section-header">
-              <h2>3. Healing Controller</h2>
-              <span id="eval-pill" class="eval-pill">6 evals</span>
+          <!-- Group 3: Full Healing Controller Switcher -->
+          <section class="sb-group">
+            <div class="sb-group-head">
+              <span class="sb-group-title" data-i18n="secController">3. Healing Controller</span>
+              <span id="eval-pill" class="stakent-badge font-mono">6 ev</span>
             </div>
 
             <div id="model-list" class="model-list"></div>
 
-            <!-- Agent Seed Picker (PPO v2 / SAC v3 / PPO v3 / Hybrid) -->
-            <div id="seed-picker-box" class="subcontrol-box hidden">
-              <div class="subcontrol-header">
-                <span class="mini-label">Agent Seed</span>
-                <span class="mini-hint">5 independent seeds</span>
+            <!-- Agent Seed Picker -->
+            <div id="seed-picker-box" class="inset-tile sub-box hidden">
+              <div class="inset-head">
+                <span class="sb-mini-label" data-i18n="lblSeed">Agent Seed</span>
+                <span class="micro-muted font-mono">5 seeds</span>
               </div>
               <div class="seed-pills" id="seed-pills"></div>
             </div>
 
-            <!-- PPO v3 Multi-Rollout Budget Slider (6 -> 26 -> 51 -> 101 -> 200) -->
-            <div id="ppo-budget-box" class="subcontrol-box hidden">
-              <div class="subcontrol-header">
-                <span class="mini-label">PPO v3 Eval Budget</span>
-                <span id="ppo-budget-readout" class="mono-accent">6 evals</span>
+            <!-- PPO v3 Budget Slider (6 -> 200) -->
+            <div id="ppo-budget-box" class="inset-tile sub-box hidden">
+              <div class="inset-head">
+                <span class="sb-mini-label">PPO v3 Budget</span>
+                <span id="ppo-budget-readout" class="font-mono accent-text">6 evals</span>
               </div>
-              <input
-                id="ppo-slider"
-                type="range"
-                min="0"
-                max="4"
-                step="1"
-                value="0"
-                aria-label="PPO v3 evaluation budget"
-              />
+              <input id="ppo-slider" class="range-input" type="range" min="0" max="4" step="1" value="0" aria-label="PPO v3 evaluation budget" />
               <div class="slider-ticks" id="ppo-ticks"></div>
-              <div class="hybrid-mini-curve" id="ppo-mini-curve"></div>
+              <div class="mini-curve-grid" id="ppo-mini-curve"></div>
             </div>
 
-            <!-- Hybrid Budget Slider (6 -> 26 -> 51 -> 96 -> 206 -> 506 -> 1030) -->
-            <div id="hybrid-budget-box" class="subcontrol-box hidden">
-              <div class="subcontrol-header">
-                <span class="mini-label">SA Refinement Budget</span>
-                <span id="hybrid-budget-readout" class="mono-accent">206 evals</span>
+            <!-- Hybrid SA Budget Slider (6 -> 1030) -->
+            <div id="hybrid-budget-box" class="inset-tile sub-box hidden">
+              <div class="inset-head">
+                <span class="sb-mini-label">Hybrid SA Budget</span>
+                <span id="hybrid-budget-readout" class="font-mono accent-text">206 evals</span>
               </div>
-              <input
-                id="hybrid-slider"
-                type="range"
-                min="0"
-                max="6"
-                step="1"
-                value="4"
-                aria-label="Hybrid evaluation budget"
-              />
+              <input id="hybrid-slider" class="range-input" type="range" min="0" max="6" step="1" value="4" aria-label="Hybrid evaluation budget" />
               <div class="slider-ticks" id="hybrid-ticks"></div>
-              <div class="hybrid-mini-curve hybrid-curve-7" id="hybrid-mini-curve"></div>
+              <div class="mini-curve-grid curve-7" id="hybrid-mini-curve"></div>
             </div>
 
-            <!-- Honest Engineering Insight Card -->
-            <div class="insight-box" id="model-insight">
-              <div class="insight-title">RF Engineering Note</div>
-              <p id="model-insight-text"></p>
+            <!-- Engineering Note CTA Card -->
+            <div class="stakent-cta-card note-card">
+              <div class="note-kicker" data-i18n="lblNote">RF Engineering Note</div>
+              <p id="model-insight-text" class="note-body"></p>
             </div>
           </section>
-        </aside>
+        </div>
 
-        <!-- CENTER: Interactive 5G RF Map (Single OR Side-by-Side Diff) -->
-        <section class="panel panel-center">
-          <div class="map-toolbar">
-            <div class="toolbar-group">
-              <div class="segmented" id="map-mode-group">
-                <button type="button" class="seg-btn active" data-mapmode="single">Single Map</button>
-                <button type="button" class="seg-btn" data-mapmode="diff">Side-by-Side Diff</button>
-              </div>
-
-              <div class="segmented" id="overlay-group">
-                <button type="button" class="seg-btn active" data-overlay="status">Rescue</button>
-                <button type="button" class="seg-btn" data-overlay="sinr">SINR</button>
-                <button type="button" class="seg-btn" data-overlay="rsrp">RSRP</button>
-                <button type="button" class="seg-btn" data-overlay="cell">Cell</button>
-              </div>
-            </div>
-
-            <div class="toolbar-group">
-              <label class="toggle-chip">
-                <input type="checkbox" id="toggle-beams" checked />
-                <span>Beams</span>
-              </label>
-              <label class="toggle-chip">
-                <input type="checkbox" id="toggle-wedges" checked />
-                <span>Wedges</span>
-              </label>
-              <label class="toggle-chip">
-                <input type="checkbox" id="toggle-labels" checked />
-                <span>Labels</span>
-              </label>
-              <button id="btn-peek-before" type="button" class="peek-btn" title="Hold to compare against unhealed outage">
-                Hold: Peek Outage
-              </button>
-            </div>
-          </div>
-
-          <!-- SINGLE MAP CONTAINER -->
-          <div class="map-stage" id="map-stage">
-            <svg
-              id="rf-map"
-              class="rf-map"
-              viewBox="-205 -205 410 410"
-              preserveAspectRatio="xMidYMid meet"
-              role="img"
-              aria-label="Interactive 5G 3-site 9-sector RF map"
-            >
-              <defs>
-                <filter id="glow-emerald" x="-60%" y="-60%" width="220%" height="220%">
-                  <feGaussianBlur stdDeviation="2.6" result="blur" />
-                  <feMerge>
-                    <feMergeNode in="blur" />
-                    <feMergeNode in="SourceGraphic" />
-                  </feMerge>
-                </filter>
-                <filter id="glow-red" x="-50%" y="-50%" width="200%" height="200%">
-                  <feGaussianBlur stdDeviation="2.2" result="blur" />
-                  <feMerge>
-                    <feMergeNode in="blur" />
-                    <feMergeNode in="SourceGraphic" />
-                  </feMerge>
-                </filter>
-                <pattern id="hatch-fail" width="6" height="6" patternTransform="rotate(45 0 0)" patternUnits="userSpaceOnUse">
-                  <line x1="0" y1="0" x2="0" y2="6" stroke="#f43f5e" stroke-width="1.6" stroke-opacity="0.55" />
-                </pattern>
-                <pattern id="hatch-partial" width="6" height="6" patternTransform="rotate(-45 0 0)" patternUnits="userSpaceOnUse">
-                  <line x1="0" y1="0" x2="0" y2="6" stroke="#f59e0b" stroke-width="1.6" stroke-opacity="0.6" />
-                </pattern>
-              </defs>
-
-              <g id="layer-grid"></g>
-              <g id="layer-wedges"></g>
-              <g id="layer-beams"></g>
-              <g id="layer-ues"></g>
-              <g id="layer-sites"></g>
-              <g id="layer-labels"></g>
+        <!-- Sidebar Footer: Appearance Trigger -->
+        <div class="sidebar-foot">
+          <button id="btn-open-settings-sb" type="button" class="sb-theme-trigger">
+            <span class="sb-theme-dots" aria-hidden="true">
+              <span class="swatch-dot-sm" style="background: var(--app-canvas); border: 1px solid var(--app-border)"></span>
+              <span class="swatch-dot-sm" style="background: var(--color-brand-500)"></span>
+            </span>
+            <span class="sb-theme-meta">
+              <span id="sb-theme-name" class="sb-theme-label">Monochrome · Dark</span>
+              <span class="sb-theme-sub">5 Palettes × 2 Modes</span>
+            </span>
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="3" />
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z" />
             </svg>
+          </button>
+        </div>
+      </aside>
 
-            <div id="map-loading" class="map-loading hidden">
-              <div class="spinner"></div>
-              <span id="loading-text">Running optimization…</span>
+      <!-- ===================================================================
+           CONTENT SHELL (shifts smoothly with sidebar collapse)
+           =================================================================== -->
+      <div id="content-shell" class="content-shell">
+        <!-- Sticky Blurred Top Header -->
+        <header class="sticky-header">
+          <div class="header-start">
+            <button id="btn-mobile-menu" type="button" class="icon-square-btn mobile-only" aria-label="Open menu">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                <line x1="4" y1="7" x2="20" y2="7" /><line x1="4" y1="12" x2="20" y2="12" /><line x1="4" y1="17" x2="20" y2="17" />
+              </svg>
+            </button>
+
+            <button id="btn-sidebar-expand" type="button" class="collapsed-brand-btn hidden" title="Expand Sidebar (Ctrl+B)">
+              <span class="brand-wordmark brand-wordmark-sm" data-brand-wordmark="true">RL·SON</span>
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="3" width="18" height="18" rx="3" />
+                <line x1="9" y1="3" x2="9" y2="21" />
+                <polyline points="13 9 16 12 13 15" />
+              </svg>
+            </button>
+
+            <!-- 4-Step Story Mode Pill Rail -->
+            <div class="story-rail" id="story-rail" aria-label="4-Step Closed-Loop Story Mode">
+              <div class="story-steps" id="story-steps">
+                <button type="button" class="story-step" data-story="1"><span class="st-num font-mono">1</span><span data-i18n="st1">Healthy</span></button>
+                <span class="story-sep">›</span>
+                <button type="button" class="story-step" data-story="2"><span class="st-num font-mono">2</span><span data-i18n="st2">Outage</span></button>
+                <span class="story-sep">›</span>
+                <button type="button" class="story-step" data-story="3"><span class="st-num font-mono">3</span><span data-i18n="st3">Detect</span></button>
+                <span class="story-sep">›</span>
+                <button type="button" class="story-step active" data-story="4"><span class="st-num font-mono">4</span><span data-i18n="st4">Self-Heal</span></button>
+              </div>
+              <button type="button" id="btn-story-next" class="btn-primary btn-xs" data-i18n="btnNext">Next →</button>
             </div>
-
-            <div id="peek-banner" class="peek-banner hidden">
-              PEEKING: UNHEALED BASELINE (NO ACTION)
-            </div>
-
-            <div id="ue-tooltip" class="ue-tooltip hidden" role="tooltip"></div>
           </div>
 
-          <!-- SIDE-BY-SIDE DIFF CONTAINER -->
-          <div class="diff-stage hidden" id="diff-stage">
-            <div class="diff-pane">
-              <div class="diff-pane-head">
-                <div class="diff-select-wrap">
-                  <span class="diff-side-tag">A · LEFT</span>
-                  <select id="diff-left-select" class="diff-select" aria-label="Left comparison controller"></select>
-                </div>
-                <div class="diff-metrics" id="diff-left-metrics"></div>
-              </div>
-              <div class="diff-map-wrap">
-                <svg id="rf-map-left" class="rf-map" viewBox="-205 -205 410 410" preserveAspectRatio="xMidYMid meet"></svg>
-              </div>
+          <div class="header-end">
+            <!-- Layout Selector Pill -->
+            <label class="layout-pill" id="layout-picker-wrap">
+              <span class="micro-kicker" data-i18n="lblLayout">Layout</span>
+              <select id="layout-select" aria-label="Select UE Layout Seed"></select>
+              <span id="layout-split-badge" class="status-badge badge-emerald"><span class="status-dot"></span><span>Test</span></span>
+            </label>
+
+            <!-- Live Latency Pill -->
+            <div class="live-status-pill" title="Real-time NumPy + PyTorch CPU inference">
+              <span class="live-dot" aria-hidden="true"></span>
+              <span class="live-word" data-i18n="lblLive">Live</span>
+              <span id="compute-badge" class="font-mono live-ms">0.0 ms</span>
             </div>
 
-            <div class="diff-pane">
-              <div class="diff-pane-head">
-                <div class="diff-select-wrap">
-                  <span class="diff-side-tag diff-tag-b">B · RIGHT</span>
-                  <select id="diff-right-select" class="diff-select" aria-label="Right comparison controller"></select>
-                </div>
-                <div class="diff-metrics" id="diff-right-metrics"></div>
-              </div>
-              <div class="diff-map-wrap">
-                <svg id="rf-map-right" class="rf-map" viewBox="-205 -205 410 410" preserveAspectRatio="xMidYMid meet"></svg>
-              </div>
-            </div>
+            <span class="hdr-divider" aria-hidden="true"></span>
 
-            <div id="diff-loading" class="map-loading hidden">
-              <div class="spinner"></div>
-              <span>Comparing controllers…</span>
-            </div>
+            <!-- Theme Light/Dark Quick Toggle -->
+            <button id="theme-toggle" type="button" class="icon-square-btn" title="Toggle Dark / Light Mode" aria-label="Toggle Dark or Light Mode">
+              <span id="theme-icon">☀</span>
+            </button>
 
-            <div id="diff-tooltip" class="ue-tooltip hidden" role="tooltip"></div>
+            <!-- Settings & 5-Palette Modal Button -->
+            <button id="btn-open-settings" type="button" class="icon-square-btn" title="Appearance, Palettes & Preferences" aria-label="Open Settings">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="3" />
+                <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z" />
+              </svg>
+            </button>
           </div>
+        </header>
 
-          <!-- Bottom Legend / Colorbar -->
-          <div class="map-footer" id="map-footer"></div>
-        </section>
-
-        <!-- RIGHT: Live KPI Telemetry + PPO Step Scrubber + Interactive 9-Cell Manual RF Controls -->
-        <aside class="panel panel-right">
-          <section class="panel-section">
-            <div class="section-header">
-              <h2>Live Network KPIs</h2>
-              <span id="compute-badge" class="mono-muted">0.0 ms</span>
+        <!-- =================================================================
+             VIEW 1: LIVE NOC BENTO WORKSPACE
+             ================================================================= -->
+        <main id="view-noc" class="page-main animate-fade-up">
+          <!-- Pattern 2: Operational Pulse Strip + 14-Tick Segmented Health Bar -->
+          <section class="pulse-strip" aria-label="Operational Telemetry Pulse">
+            <div class="pulse-items">
+              <span class="pulse-item">
+                <strong id="pulse-model" class="font-mono pulse-strong">PPO v3</strong>
+                <span class="pulse-muted" data-i18n="pulseController">Controller</span>
+              </span>
+              <span class="pulse-sep" aria-hidden="true"></span>
+              <span class="pulse-item">
+                <strong id="pulse-scenario" class="font-mono pulse-strong">Site0_Sec1</strong>
+                <span class="pulse-muted" data-i18n="pulseFault">Scenario</span>
+              </span>
+              <span class="pulse-sep" aria-hidden="true"></span>
+              <span class="pulse-item">
+                <strong id="pulse-ues" class="font-mono pulse-strong">86</strong>
+                <span class="pulse-muted">Outdoor UEs · 3.5 GHz</span>
+              </span>
+              <span class="pulse-sep" aria-hidden="true"></span>
+              <span id="healthy-opt-badge" class="status-badge badge-emerald hidden">
+                <span class="status-dot"></span><span>Optimizing Healthy Baseline</span>
+              </span>
+              <span class="pulse-item">
+                <strong id="pulse-mask-src" class="font-mono pulse-strong">Oracle</strong>
+                <span class="pulse-muted">Mask</span>
+              </span>
             </div>
 
-            <div class="kpi-grid" id="kpi-grid">
-              <div class="kpi-card kpi-hero">
-                <div class="kpi-label">QoS Outage %</div>
-                <div class="kpi-main">
-                  <span id="kpi-qos-after" class="kpi-value">--</span>
-                  <span id="kpi-qos-delta" class="kpi-delta">--</span>
-                </div>
-                <div class="kpi-sub">
-                  <span>Before: <strong id="kpi-qos-before">--</strong></span>
-                  <span>Healthy: <strong id="kpi-qos-healthy">--</strong></span>
-                </div>
-              </div>
-
-              <div class="kpi-card">
-                <div class="kpi-label">Rescued UEs</div>
-                <div class="kpi-main">
-                  <span id="kpi-rescued" class="kpi-value val-emerald">--</span>
-                  <span id="kpi-regressed" class="kpi-sub-pill">0 collateral</span>
-                </div>
-                <div class="kpi-sub">
-                  <span>Still Out: <strong id="kpi-still-out">--</strong></span>
-                  <span>Handovers: <strong id="kpi-handovers">--</strong></span>
-                </div>
-              </div>
-
-              <div class="kpi-card">
-                <div class="kpi-label">Mean SINR</div>
-                <div class="kpi-main">
-                  <span id="kpi-sinr-after" class="kpi-value">--</span>
-                  <span id="kpi-sinr-delta" class="kpi-delta">--</span>
-                </div>
-                <div class="kpi-sub">
-                  <span>Before: <strong id="kpi-sinr-before">--</strong></span>
-                </div>
-              </div>
-
-              <div class="kpi-card">
-                <div class="kpi-label">5th-Pctl SINR (Edge)</div>
-                <div class="kpi-main">
-                  <span id="kpi-p05-after" class="kpi-value">--</span>
-                  <span id="kpi-p05-delta" class="kpi-delta">--</span>
-                </div>
-                <div class="kpi-sub">
-                  <span>Before: <strong id="kpi-p05-before">--</strong></span>
-                </div>
-              </div>
-
-              <div class="kpi-card">
-                <div class="kpi-label">Throughput</div>
-                <div class="kpi-main">
-                  <span id="kpi-tp-after" class="kpi-value">--</span>
-                  <span id="kpi-tp-delta" class="kpi-delta">--</span>
-                </div>
-                <div class="kpi-sub">
-                  <span>Before: <strong id="kpi-tp-before">--</strong></span>
-                </div>
-              </div>
-
-              <div class="kpi-card">
-                <div class="kpi-label">Network Budget</div>
-                <div class="kpi-main">
-                  <span id="kpi-evals" class="kpi-value">--</span>
-                  <span class="kpi-unit">evals</span>
-                </div>
-                <div class="kpi-sub">
-                  <span>RLF: <strong id="kpi-rlf-after">--</strong></span>
-                </div>
-              </div>
-            </div>
-
-            <!-- Interactive PPO v3 Step Scrubber & Play Animation -->
-            <div id="ppo-trace-box" class="trace-box hidden">
-              <div class="subcontrol-header">
-                <span class="mini-label">PPO v3 Rollout Scrubber</span>
-                <div class="trace-btn-group">
-                  <button type="button" id="btn-ppo-play" class="mini-action-btn">▶ Play</button>
-                  <button type="button" id="btn-ppo-best" class="mini-action-btn active">★ Best-of-5</button>
-                </div>
-              </div>
-              <div class="trace-steps" id="ppo-trace-steps"></div>
+            <!-- 14-Tick Segmented QoS Coverage Health Meter -->
+            <div class="health-meter">
+              <div id="health-ticks" class="health-ticks" aria-label="Network QoS coverage score"></div>
+              <span id="health-score-val" class="font-mono health-val">--%</span>
+              <span class="pulse-muted" data-i18n="lblHealthScore">QoS Health</span>
             </div>
           </section>
 
-          <!-- Per-Cell RF Control & Manual Tuning Section -->
-          <section class="panel-section rf-table-section">
-            <div class="section-header">
-              <h2>Per-Cell Tilt &amp; Power (9 Cells)</h2>
-              <button type="button" id="btn-toggle-manual" class="mini-action-btn">✎ Tune Manually</button>
-            </div>
+          <!-- Pattern 1: 4-Column Bento KPI Row (Hero Card + 3 Bento Cards) -->
+          <section class="bento-kpi-row" aria-label="Key Performance Indicators">
+            <!-- Card 1: Primary Hero Card -->
+            <article class="hero-card-emerald keep-white kpi-bento animate-fade-up" style="animation-delay: 0ms">
+              <div class="hero-orb" aria-hidden="true"></div>
+              <div class="kpi-top">
+                <span class="kpi-title-hero" data-i18n="kpiQos">QoS Outage %</span>
+                <span class="hero-icon-box" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M22 12h-4l-3 9L9 3l-3 9H2" />
+                  </svg>
+                </span>
+              </div>
+              <div id="kpi-qos-after" class="kpi-hero-num font-mono">--</div>
+              <div class="kpi-hero-foot">
+                <span id="kpi-qos-delta" class="hero-delta-pill font-mono">--</span>
+                <span class="hero-sub font-mono">Before <strong id="kpi-qos-before">--</strong> · Ref <strong id="kpi-qos-healthy">--</strong></span>
+              </div>
+            </article>
 
-            <!-- Manual Sandbox Action Bar -->
-            <div id="manual-toolbar" class="manual-toolbar hidden">
-              <div class="manual-toolbar-note">Manual Sandbox Active — edit any surviving cell below:</div>
-              <div class="manual-toolbar-btns">
-                <button type="button" id="btn-manual-reset" class="mini-action-btn">Reset 10°/40dBm</button>
-                <button type="button" id="btn-manual-from-ppo" class="mini-action-btn">Load PPO v3</button>
-                <button type="button" id="btn-manual-vs-ai" class="mini-action-btn accent">⚔ Beat the AI (Diff)</button>
+            <!-- Card 2: Rescued UEs -->
+            <article class="card kpi-bento animate-fade-up" style="animation-delay: 60ms">
+              <div class="kpi-top">
+                <span class="kpi-title" data-i18n="kpiRescued">Rescued UEs</span>
+                <span class="bento-corner-icon" aria-hidden="true">★</span>
+              </div>
+              <div id="kpi-rescued" class="kpi-num font-mono text-emerald">--</div>
+              <div class="kpi-foot">
+                <span id="kpi-regressed" class="delta-chip chip-amber font-mono">0 collateral</span>
+                <span class="kpi-hint font-mono">Out <strong id="kpi-still-out">--</strong> · HO <strong id="kpi-handovers">--</strong></span>
+              </div>
+            </article>
+
+            <!-- Card 3: Mean & Cell-Edge SINR -->
+            <article class="card kpi-bento animate-fade-up" style="animation-delay: 120ms">
+              <div class="kpi-top">
+                <span class="kpi-title" data-i18n="kpiSinr">Mean SINR</span>
+                <span class="bento-corner-icon font-mono">dB</span>
+              </div>
+              <div id="kpi-sinr-after" class="kpi-num font-mono">--</div>
+              <div class="kpi-foot">
+                <span id="kpi-sinr-delta" class="delta-chip font-mono">--</span>
+                <span class="kpi-hint font-mono">P05 <strong id="kpi-p05-after">--</strong> (<span id="kpi-p05-delta">--</span>)</span>
+              </div>
+            </article>
+
+            <!-- Card 4: Throughput & Budget -->
+            <article class="card kpi-bento animate-fade-up" style="animation-delay: 180ms">
+              <div class="kpi-top">
+                <span class="kpi-title" data-i18n="kpiTp">Total Throughput</span>
+                <span class="bento-corner-icon font-mono" id="kpi-evals-corner">6</span>
+              </div>
+              <div id="kpi-tp-after" class="kpi-num font-mono">--</div>
+              <div class="kpi-foot">
+                <span id="kpi-tp-delta" class="delta-chip font-mono">--</span>
+                <span class="kpi-hint font-mono"><strong id="kpi-evals">--</strong> ev · RLF <strong id="kpi-rlf-after">--</strong></span>
+              </div>
+            </article>
+          </section>
+
+          <!-- ===============================================================
+               CENTERPIECE BENTO STAGE: ENHANCED 5G RF MAP + LIVE GAUGES
+               =============================================================== -->
+          <section class="card map-bento-card">
+            <!-- Map Header Toolbar -->
+            <div class="map-bento-head">
+              <div class="map-head-left">
+                <h2 class="card-title" data-i18n="mapTitle">5G Urban RF Topography &amp; Sector Beams</h2>
+                <span class="card-sub">Click any sector lobe to inject/clear fault · Click site hub for full-site outage · Hover UEs for link telemetry</span>
+              </div>
+
+              <div class="map-head-controls">
+                <div class="seg-track" id="map-mode-group">
+                  <button type="button" class="seg-btn active" data-mapmode="single" data-i18n="modeSingle">Single Map</button>
+                  <button type="button" class="seg-btn" data-mapmode="diff" data-i18n="modeDiff">Side-by-Side Diff</button>
+                </div>
+
+                <div class="seg-track" id="overlay-group">
+                  <button type="button" class="seg-btn active" data-overlay="status">Rescue</button>
+                  <button type="button" class="seg-btn" data-overlay="sinr">SINR</button>
+                  <button type="button" class="seg-btn" data-overlay="rsrp">RSRP</button>
+                  <button type="button" class="seg-btn" data-overlay="cell">Cell</button>
+                </div>
+
+                <div class="layer-toggles">
+                  <label class="toggle-pill"><input type="checkbox" id="toggle-beams" checked /><span>Beams</span></label>
+                  <label class="toggle-pill"><input type="checkbox" id="toggle-wedges" checked /><span>Lobes</span></label>
+                  <label class="toggle-pill"><input type="checkbox" id="toggle-labels" checked /><span>RF Pills</span></label>
+                  <label class="toggle-pill"><input type="checkbox" id="toggle-rings" checked /><span>Rings</span></label>
+                </div>
+
+                <button id="btn-peek-before" type="button" class="peek-btn">Hold: Peek Outage</button>
               </div>
             </div>
 
-            <div class="rf-cells-list" id="rf-cells-list"></div>
+            <!-- Single Mode: 12-Col Bento Split (8-Col Map Canvas + 4-Col Gauges & Allocation) -->
+            <div id="map-single-layout" class="map-single-grid">
+              <div class="map-canvas-shell" id="map-stage">
+                <svg
+                  id="rf-map"
+                  class="rf-map"
+                  viewBox="-210 -210 420 420"
+                  preserveAspectRatio="xMidYMid meet"
+                  role="img"
+                  aria-label="Interactive 5G 3-site 9-sector RF map"
+                ></svg>
+
+                <div id="map-loading" class="map-loading hidden">
+                  <div class="spinner"></div>
+                  <span id="loading-text">Running optimization…</span>
+                </div>
+
+                <div id="peek-banner" class="peek-banner hidden">
+                  PEEKING: UNHEALED BASELINE (NO ACTION)
+                </div>
+
+                <div id="ue-tooltip" class="ue-tooltip hidden" role="tooltip"></div>
+              </div>
+
+              <!-- Right Analytics Companion (Pattern 3 26-Segment Gauge + Pattern 4 Hatched Allocation + PPO Scrubber) -->
+              <div class="map-companion">
+                <!-- Pattern 3: 26-Segment Semi-Circle Radial SVG Gauge -->
+                <div class="inset-tile gauge-tile">
+                  <div class="inset-head">
+                    <span class="sb-group-title" data-i18n="gaugeTitle">QoS Coverage Index</span>
+                    <span id="gauge-target-tag" class="font-mono micro-muted">Healthy Ref --%</span>
+                  </div>
+                  <div class="gauge-wrap">
+                    <svg id="qos-gauge-svg" viewBox="0 0 320 170" class="gauge-svg"></svg>
+                    <div class="gauge-center">
+                      <p id="gauge-pct-val" class="gauge-big-num font-mono">--%</p>
+                      <p class="gauge-sub">
+                        Served UEs · <span id="gauge-served-count" class="font-mono">--/--</span>
+                      </p>
+                    </div>
+                  </div>
+                  <div class="gauge-pill-bar">
+                    <span id="gauge-status-summary" class="gauge-summary-txt">Waiting for simulation…</span>
+                    <span id="gauge-delta-pill" class="gauge-badge font-mono keep-white">--</span>
+                  </div>
+                </div>
+
+                <!-- Pattern 4: Vertical Allocation Columns with .pattern-hatched Empty Track -->
+                <div class="inset-tile alloc-tile">
+                  <div class="inset-head">
+                    <span class="sb-group-title" data-i18n="allocTitle">UE State Breakdown</span>
+                    <span id="alloc-total-tag" class="font-mono micro-muted">-- UEs</span>
+                  </div>
+                  <div id="ue-alloc-grid" class="alloc-grid"></div>
+                </div>
+
+                <!-- Interactive PPO v3 Step-by-Step Rollout Scrubber (when PPO v3 @ 6 evals) -->
+                <div id="ppo-trace-box" class="inset-tile trace-tile hidden">
+                  <div class="inset-head">
+                    <span class="sb-group-title">PPO v3 Rollout (6 Evals)</span>
+                    <div class="trace-btn-group">
+                      <button type="button" id="btn-ppo-play" class="btn-secondary btn-2xs">▶ Play</button>
+                      <button type="button" id="btn-ppo-best" class="btn-primary btn-2xs">★ Best</button>
+                    </div>
+                  </div>
+                  <div class="trace-steps" id="ppo-trace-steps"></div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Side-by-Side Diff Layout -->
+            <div id="diff-stage" class="diff-stage hidden">
+              <div class="diff-pane">
+                <div class="diff-pane-head">
+                  <div class="diff-select-wrap">
+                    <span class="status-badge badge-sky font-mono">A · LEFT</span>
+                    <select id="diff-left-select" class="diff-select" aria-label="Left comparison controller"></select>
+                  </div>
+                  <div class="diff-metrics" id="diff-left-metrics"></div>
+                </div>
+                <div class="diff-map-wrap">
+                  <svg id="rf-map-left" class="rf-map" viewBox="-210 -210 420 420" preserveAspectRatio="xMidYMid meet"></svg>
+                </div>
+              </div>
+
+              <div class="diff-pane">
+                <div class="diff-pane-head">
+                  <div class="diff-select-wrap">
+                    <span class="status-badge badge-emerald font-mono">B · RIGHT</span>
+                    <select id="diff-right-select" class="diff-select" aria-label="Right comparison controller"></select>
+                  </div>
+                  <div class="diff-metrics" id="diff-right-metrics"></div>
+                </div>
+                <div class="diff-map-wrap">
+                  <svg id="rf-map-right" class="rf-map" viewBox="-210 -210 420 420" preserveAspectRatio="xMidYMid meet"></svg>
+                </div>
+              </div>
+
+              <div id="diff-loading" class="map-loading hidden">
+                <div class="spinner"></div>
+                <span>Comparing controllers…</span>
+              </div>
+
+              <div id="diff-tooltip" class="ue-tooltip hidden" role="tooltip"></div>
+            </div>
+
+            <!-- Bottom Legend / Colorbar Strip -->
+            <div class="map-bento-footer" id="map-footer"></div>
           </section>
-        </aside>
-      </main>
+
+          <!-- ===============================================================
+               ROW 4: 3-SITE × 3-SECTOR RF PARAMETER & MANUAL SANDBOX DECK
+               =============================================================== -->
+          <section class="card rf-deck-card">
+            <div class="rf-deck-head">
+              <div>
+                <h2 class="card-title" data-i18n="rfDeckTitle">9-Cell Antenna Tilt &amp; Transmit Power Deck</h2>
+                <span class="card-sub">Baseline: 10° downtilt · 40.0 dBm Tx power · Hover a cell to highlight its lobe on the map</span>
+              </div>
+              <div class="rf-deck-actions">
+                <div id="manual-toolbar" class="manual-action-row hidden">
+                  <button type="button" id="btn-manual-reset" class="btn-secondary btn-xs">Reset 10° / 40 dBm</button>
+                  <button type="button" id="btn-manual-from-ppo" class="btn-secondary btn-xs">Load PPO v3</button>
+                  <button type="button" id="btn-manual-vs-ai" class="btn-primary btn-xs">⚔ Beat the AI (Diff)</button>
+                </div>
+                <button type="button" id="btn-toggle-manual" class="btn-secondary btn-xs">✎ Manual Sandbox</button>
+              </div>
+            </div>
+
+            <!-- 3 Sites × 3 Sectors Bento Grid -->
+            <div id="rf-cells-list" class="rf-sites-grid"></div>
+          </section>
+        </main>
+
+        <!-- =================================================================
+             VIEW 2: FROZEN BENCHMARK EXPLORER (v3-final)
+             ================================================================= -->
+        <main id="view-benchmarks" class="page-main hidden animate-fade-up">
+          <div class="bench-header">
+            <div>
+              <h1 class="page-title">
+                <span data-i18n="benchTitle">Frozen Benchmarks</span>
+                <span class="status-badge badge-emerald font-mono"><span class="status-dot"></span>v3-final · Layouts 201–203</span>
+              </h1>
+              <p class="page-subtitle">
+                Loaded directly (read-only) from <code>results/tables/final_*.csv</code>, <code>detector_v3_val.csv</code>, and <code>ablation_val.csv</code>.
+              </p>
+            </div>
+
+            <div class="seg-track" id="bench-outage-toggle">
+              <button type="button" class="seg-btn active" data-outage="cell">Single-Cell (27)</button>
+              <button type="button" class="seg-btn" data-outage="site">Full-Site (9)</button>
+            </div>
+          </div>
+
+          <div class="bench-grid">
+            <!-- Card 1: Horizontal Progress Breakdown Comparison + Bootstrap CIs -->
+            <article class="card bench-card">
+              <div class="bench-card-head">
+                <div>
+                  <h2 class="card-title">1. Final Test QoS Outage % (Lower is Better)</h2>
+                  <span class="card-sub">5 agent seeds for PPO/Hybrid · 10,000 paired bootstrap resamples</span>
+                </div>
+              </div>
+              <div id="chart-comparison" class="progress-stack"></div>
+              <div id="table-bootstrap" class="bench-table-wrap"></div>
+            </article>
+
+            <!-- Card 2: Pure SVG Log-Scale Budget Curve -->
+            <article class="card bench-card">
+              <div class="bench-card-head">
+                <div>
+                  <h2 class="card-title">2. Evaluation Budget Frontier (5 → 2,000 Evals)</h2>
+                  <span class="card-sub">Log-scale comparison of RL, Hybrid RL+SA, and classical optimizers</span>
+                </div>
+              </div>
+              <div id="chart-budget" class="svg-chart-wrap"></div>
+            </article>
+
+            <!-- Card 3: Closed-Loop + Detector v3 -->
+            <article class="card bench-card">
+              <div class="bench-card-head">
+                <div>
+                  <h2 class="card-title">3. Closed-Loop (Detector v3 → PPO v3, Test)</h2>
+                  <span class="card-sub">1.5 dB measurement noise · 75% UE density</span>
+                </div>
+              </div>
+              <div id="bench-closed-loop" class="bench-table-wrap"></div>
+
+              <div class="bench-card-head" style="margin-top: 18px">
+                <div>
+                  <h2 class="card-title">Detector v3 Per-Class F1 (Validation 401–403)</h2>
+                  <span class="card-sub">Random Forest · Macro-F1 0.8925</span>
+                </div>
+              </div>
+              <div id="bench-detector-val" class="bench-table-wrap"></div>
+            </article>
+
+            <!-- Card 4: Stress Tests + Phase Q Ablation -->
+            <article class="card bench-card">
+              <div class="bench-card-head">
+                <div>
+                  <h2 class="card-title">4. Frozen Stress Tests (No Retraining, Test)</h2>
+                  <span class="card-sub">PPO v3 Best-of-5 vs. No Action across distribution shifts</span>
+                </div>
+              </div>
+              <div id="bench-stress" class="bench-table-wrap"></div>
+
+              <div class="bench-card-head" style="margin-top: 18px">
+                <div>
+                  <h2 class="card-title">Phase Q One-Factor Ablation (Validation, 200k)</h2>
+                  <span class="card-sub">3 independent seeds per arm</span>
+                </div>
+              </div>
+              <div id="bench-ablation" class="bench-table-wrap"></div>
+            </article>
+
+            <!-- Card 5: Official Publication Figures Gallery -->
+            <article class="card bench-card bench-full">
+              <div class="bench-card-head">
+                <div>
+                  <h2 class="card-title">5. Official Publication Figures (<code>results/figures/</code>)</h2>
+                  <span class="card-sub">Click any figure to inspect full-resolution PNG</span>
+                </div>
+              </div>
+              <div id="bench-figures" class="figures-grid"></div>
+            </article>
+          </div>
+        </main>
+      </div>
     </div>
 
     <!-- =====================================================================
-         TAB 2: FROZEN BENCHMARK EXPLORER (v3-final)
+         SETTINGS & 5-PALETTE THEME MODAL (Section 5.4)
          ===================================================================== -->
-    <div id="view-benchmarks" class="view-container bench-view hidden">
-      <div class="bench-header">
-        <div>
-          <h2 class="bench-title">Frozen Evaluation Benchmarks <span class="split-badge split-test">v3-final · Layouts 201–203</span></h2>
-          <p class="bench-subtitle">
-            Loaded live (read-only) from <code>results/tables/final_*.csv</code>, <code>detector_v3_val.csv</code>, and <code>ablation_val.csv</code>. Zero numbers hand-typed.
-          </p>
+    <div id="settings-modal" class="modal-scrim hidden" role="dialog" aria-modal="true" aria-labelledby="settings-modal-title">
+      <div class="settings-dialog card">
+        <div class="settings-rail">
+          <div class="settings-rail-title" id="settings-modal-title">Workspace Settings</div>
+          <div class="settings-rail-group">Appearance</div>
+          <button type="button" class="settings-rail-btn active" data-stab="appearance">Themes &amp; Palette</button>
+          <button type="button" class="settings-rail-btn" data-stab="accessibility">Accessibility &amp; RTL</button>
+          <div class="settings-rail-foot">
+            <span class="font-mono micro-muted">5 Palettes × 2 Modes</span>
+          </div>
         </div>
-        <div class="segmented" id="bench-outage-toggle">
-          <button type="button" class="seg-btn active" data-outage="cell">Single-Cell Outages (27)</button>
-          <button type="button" class="seg-btn" data-outage="site">Full-Site Outages (9)</button>
+
+        <div class="settings-body">
+          <div class="settings-body-head">
+            <div>
+              <h3 id="settings-pane-title" class="card-title">Theme Palette &amp; Color Mode</h3>
+              <p class="card-sub">Obsidian Flat Bento · Zero glow in flat themes; luminous depth in Emerald.</p>
+            </div>
+            <button id="btn-close-settings" type="button" class="icon-square-btn" aria-label="Close settings">✕</button>
+          </div>
+
+          <!-- Pane A: Themes & Palette -->
+          <div id="settings-pane-appearance" class="settings-pane">
+            <div class="setting-row">
+              <div>
+                <div class="setting-label">Color Mode</div>
+                <div class="card-sub">Switch between Dark NOC and Projector Light Mode</div>
+              </div>
+              <div class="seg-track" id="settings-mode-group">
+                <button type="button" class="seg-btn active" data-tmode="dark">☾ Dark</button>
+                <button type="button" class="seg-btn" data-tmode="light">☀ Light</button>
+              </div>
+            </div>
+
+            <div class="setting-block">
+              <div class="setting-label" style="margin-bottom: 10px">Curated Color Palette (5 Presets)</div>
+              <div id="palette-preview-grid" class="palette-preview-grid"></div>
+            </div>
+          </div>
+
+          <!-- Pane B: Accessibility & Language -->
+          <div id="settings-pane-accessibility" class="settings-pane hidden">
+            <div class="setting-row">
+              <div>
+                <div class="setting-label">Font Scale</div>
+                <div class="card-sub">Adjust root typography size for projector or compact laptop view</div>
+              </div>
+              <div class="seg-track" id="font-scale-group">
+                <button type="button" class="seg-btn" data-scale="compact">Compact</button>
+                <button type="button" class="seg-btn active" data-scale="default">Default</button>
+                <button type="button" class="seg-btn" data-scale="comfortable">Comfortable</button>
+              </div>
+            </div>
+
+            <div class="setting-row">
+              <div>
+                <div class="setting-label">Interface Language &amp; RTL</div>
+                <div class="card-sub">English (DM Sans · LTR) or Arabic (Zain · Full RTL mirroring)</div>
+              </div>
+              <div class="seg-track" id="lang-group">
+                <button type="button" class="seg-btn active" data-lang="en">English (LTR)</button>
+                <button type="button" class="seg-btn" data-lang="ar">العربية (RTL)</button>
+              </div>
+            </div>
+
+            <div class="setting-row">
+              <div>
+                <div class="setting-label">Reduce Motion</div>
+                <div class="card-sub">Disable transitions &amp; pulse animations</div>
+              </div>
+              <button id="btn-reduce-motion" type="button" role="switch" aria-checked="false" class="switch-pill">
+                <span class="switch-thumb"></span>
+              </button>
+            </div>
+          </div>
         </div>
-      </div>
-
-      <div class="bench-grid">
-        <!-- Card 1: Model Comparison Bar Chart + Bootstrap CIs -->
-        <article class="bench-card bench-wide">
-          <div class="bench-card-head">
-            <h3>1. Final Test QoS Outage % — All Controllers (Lower is Better)</h3>
-            <span class="mini-hint">5 agent seeds for PPO/Hybrid · 10,000 paired bootstrap resamples</span>
-          </div>
-          <div id="chart-comparison" class="svg-chart-wrap"></div>
-          <div id="table-bootstrap" class="bench-table-wrap"></div>
-        </article>
-
-        <!-- Card 2: Budget vs Outage Log-Scale Curve -->
-        <article class="bench-card bench-wide">
-          <div class="bench-card-head">
-            <h3>2. Evaluation Budget Curve (Log Scale: 5 → 2,000 Network Evaluations)</h3>
-            <span class="mini-hint">Shows the honest speed-vs-optimality frontier</span>
-          </div>
-          <div id="chart-budget" class="svg-chart-wrap"></div>
-        </article>
-
-        <!-- Card 3: Closed-Loop Detector v3 & Stress Tests -->
-        <article class="bench-card">
-          <div class="bench-card-head">
-            <h3>3. Closed-Loop (Detector v3 → PPO v3, Test)</h3>
-            <span class="mini-hint">1.5 dB noise · 75% UE density</span>
-          </div>
-          <div id="bench-closed-loop" class="bench-table-wrap"></div>
-
-          <div class="bench-card-head" style="margin-top:14px;">
-            <h3>Detector v3 Validation Per-Class F1 (Layouts 401–403)</h3>
-            <span class="mini-hint">Random Forest · Macro-F1 0.8925</span>
-          </div>
-          <div id="bench-detector-val" class="bench-table-wrap"></div>
-        </article>
-
-        <!-- Card 4: Stress Tests + Ablation -->
-        <article class="bench-card">
-          <div class="bench-card-head">
-            <h3>4. Frozen Agent Stress Tests (No Retraining, Test)</h3>
-            <span class="mini-hint">PPO v3 Best-of-5 vs No Action</span>
-          </div>
-          <div id="bench-stress" class="bench-table-wrap"></div>
-
-          <div class="bench-card-head" style="margin-top:14px;">
-            <h3>Phase Q One-Factor Ablation (Validation 401–403, 200k)</h3>
-            <span class="mini-hint">3 seeds per arm</span>
-          </div>
-          <div id="bench-ablation" class="bench-table-wrap"></div>
-        </article>
-
-        <!-- Card 5: Official Saved PNG Figures Gallery -->
-        <article class="bench-card bench-full">
-          <div class="bench-card-head">
-            <h3>5. Official Publication Figures (<code>results/figures/</code>)</h3>
-            <span class="mini-hint">Click any figure to inspect full-size</span>
-          </div>
-          <div id="bench-figures" class="figures-grid"></div>
-        </article>
       </div>
     </div>
-  </div>
 
-  <!-- Lightbox Modal for Official Figures -->
-  <div id="fig-modal" class="fig-modal hidden" role="dialog" aria-modal="true">
-    <div class="fig-modal-card">
-      <div class="fig-modal-head">
-        <span id="fig-modal-title" class="mono-accent"></span>
-        <button type="button" id="fig-modal-close" class="icon-btn">✕ Close</button>
+    <!-- Lightbox Modal for Official Figures -->
+    <div id="fig-modal" class="modal-scrim hidden" role="dialog" aria-modal="true">
+      <div class="fig-modal-card card">
+        <div class="fig-modal-head">
+          <span id="fig-modal-title" class="font-mono accent-text"></span>
+          <button type="button" id="fig-modal-close" class="btn-secondary btn-xs">✕ Close</button>
+        </div>
+        <img id="fig-modal-img" alt="Official result figure" />
       </div>
-      <img id="fig-modal-img" alt="Official result figure" />
     </div>
-  </div>
 
-  <script type="module" src="/static/app.js"></script>
-</body>
+    <!-- Toast Stack -->
+    <div id="toast-stack" class="toast-stack" aria-live="polite"></div>
+
+    <script type="module" src="/static/app.js"></script>
+  </body>
 </html>
