@@ -5,19 +5,6 @@
 ## NEXT ACTION
 Phase S: write `docs/REPORT.md` (problem, architecture, honest scenario history, protocol, methods, validation + final-test results, ablation, stress, detector limitations), `docs/VIVA_QA.md` (20–30 questions), `docs/presentation_outline.md` (12–15 slides naming figure/table files), rebuild `README.md`, extend `scripts/run_all.ps1`, run `pytest -q`, update STATUS (all phases DONE) and tag `v3-final`. Every number must be copied from `results/tables/*.md`, never typed by hand where a table exists.
 
-## Phase N plan (3 lines, written before coding)
-1. `src/son/envs_v3.py`: `MultiDiscrete([5]*9+[6]*9)` actions, 83-dim rich observation, reward variants a/b/c, best-of-episode tracking; `tests/test_env_v3.py` uses `check_env`.
-2. Train on 21 train layouts with PPO (`DummyVecEnv`, 8 envs, n_steps=1024, batch 256, ent 0.01, linear LR 3e-4); select reward on validation 401–403 only.
-3. Evaluate last-step vs best-of-5, then hybrid (PPO best-of-5 warm start + simulated annealing, totals 26/51/96/206 evaluations) on validation; write `val_sweep_*.csv`, `budget_curve_hybrid_val.csv`, figures.
-
-## Phase Q plan (3 lines, written before coding)
-1. Extend `SonCompensationEnvV3` with `action_mode=discrete|continuous` and `obs_mode=rich|v2` so every arm changes exactly one factor; keep reward a/b/c as-is.
-2. Train 7 arms x 3 seeds (42, 101, 202) x 200k steps on CPU, 5 parallel processes x 2 threads: reference (discrete/rich/b/21 layouts), continuous actions, old 36-dim obs, reward a, reward c, 1 layout, 5 layouts.
-3. Evaluate only validation layouts 401-403, report last-step vs best-of-5 (paired, no retraining), write `results/tables/ablation_val.csv`, `results/figures/ablation.png`, interpretation in `docs/results.md`. BC arm is optional and only if time allows.
-
-## Phase Q timing decision
-One reference 200k run measured at **14.8 min** (2 threads, 21 layouts). 21 runs at 5 parallel processes ≈ 60-75 min, so the planned 3 seeds x 200k fits without reducing steps or seeds. No change to the requested budget.
-
 ## Phase table
 | Phase | Status | Artifact paths | Key numbers / notes |
 |---|---|---|---|
@@ -34,7 +21,7 @@ One reference 200k run measured at **14.8 min** (2 threads, 21 layouts). 21 runs
 | Presentation | DONE | `notebooks/01_Closed_Loop_Presentation.ipynb`, `tests/test_presentation_assets.py` | Thin read-only notebook (14 cells): imports `src/son`, loads `fault_detector_v2.pkl` + `ppo_v2_seed42.zip`, displays held-out tables/figures; no Drive mount or in-notebook pip install |
 | J (optional SAC v3) | DONE | `src/son/train_sac.py`, `src/son/evaluate_v3.py`, `scripts/train_sac_all.py`, `scripts/run_sac_v3.ps1`, `models/sac_v3_seed*.zip`, `results/tables/comparison_v3.csv/.md`, `results/figures/before_after_bars_v3.png`, `results/figures/learning_curve_sac_v3.png` | 5 seeds × 150k SAC steps; held-out QoS 20.60±1.26% cell / 22.51±0.63% site; did NOT beat `random_search` (14.57%/18.59%) or PPO v2 (18.28%/21.08%); beats `no_action`/`max_power`/`greedy_tilt` |
 | K | DONE (branch `phase-k-improvements`) | `docs/protocol.md`, `src/son/config.py`, `tests/test_protocol.py` | Protocol fixed: train `42,101–104,301–316` (21 layouts), validation `401–403`, test `201–203` final-only. `assert_no_test_seeds` guard called by `train_ppo`, `train_sac`, and the SAC sweep; `pytest -q` 20 passed |
-| L | IN_PROGRESS | `data/gain_bank_seed301–316.npz`, `data/gain_bank_seed401–403.npz`, `results/tables/gain_bank_inventory.csv` | Colab T4 built all 19 layouts (84–96 outdoor UEs each); files downloading, then `scripts/validate_gain_banks.py` writes the inventory |
+| L | DONE | `data/gain_bank_seed301–316.npz`, `data/gain_bank_seed401–403.npz`, `results/tables/gain_bank_inventory.csv` | Colab T4 built all 19 layouts (84–96 outdoor UEs each); all 19 validated (shapes/KPI finite) and inventoried in `gain_bank_inventory.csv` |
 | M | DONE | `src/son/baselines.py` (budget functions), `src/son/evaluate_budget.py`, `tests/test_budget.py`, `results/tables/budget_curve_val.csv`/`.md`, `results/figures/budget_curve_val.png` | Val layouts 401–403, best-so-far at 5/10/25/50/100/500/2k/20k evaluations. At 2k: SA 8.98% cell / 14.69% site, random 15.79/19.03, CD 15.54/19.54. At 5 evals random wins (28.69/28.10). SA at 2k beats the 20k random reference (13.67/16.86) → that reference is not an upper bound |
 | N | DONE | `src/son/envs_v3.py`, `src/son/train_v3.py`, `src/son/evaluate_v3_rl.py`, `src/son/hybrid_v3.py`, `models/ppo_v3_seed*.zip`, `results/tables/val_sweep_ppo_v3.csv`/`.md`, `results/tables/val_sweep_reward*.csv`, `results/tables/budget_curve_hybrid_val.csv`/`.md`, `results/figures/learning_curve_ppo_v3.png`, `results/figures/budget_curve_val_v3.png` | Reward b selected on val (200k, 1 seed). 5 seeds × 500k, best-of-5 at 6 evals: **19.00 ± 0.51% cell / 22.17 ± 0.52% site**; last-step 20.93 / 23.27. Beats every classical method at ≤10 evals (random-10 27.12/27.33, SA-10 31.59/25.42, CD-10 36.19/32.82). Hybrid at 206 evals: 10.91/16.12 vs SA-2000 8.98/14.69 (gap +1.92/+1.43, target met on site, missed by 0.42 pt on cell) |
 | O | DONE | `src/son/detector_v3.py`, `src/son/closed_loop_v3.py`, `data/son_dataset_v3.csv`, `models/fault_detector_v3.pkl`, `results/tables/detector_v3_val.csv`/`.md`, `results/tables/detector_v3_mask_match_val.csv`/`.md`, `results/tables/closed_loop_v3_val.csv`/`.md`, `results/figures/detector_v3_confusion_matrix.png`, `tests/test_detector_v3.py` | 5 fault types, ±1.5 dB noise, 70–100% UE subsets, context features; RF wins val macro-F1 **0.8925** (HistGB 0.8863, ET 0.8862), accuracy 0.9581. Control-mask exact (failed|partial): 89–100% for faults; failed-mask single-cell 57–67% because -20 dB partial is indistinguishable. Closed loop (noise 1.5) QoS gap oracle vs detected **0.00 cell / 0.00 site** (strict failed mask +0.02 cell) |
@@ -44,7 +31,7 @@ One reference 200k run measured at **14.8 min** (2 threads, 21 layouts). 21 runs
 | S | TODO | `docs/REPORT.md`, `docs/VIVA_QA.md`, `docs/presentation_outline.md`, `README.md` | Report, viva Q&A, slides, final README, tag `v3-final` |
 
 ## In-progress marker
-None. Phases Q and R are complete. The Phase R test evaluation was executed **exactly once** on 2026-12-08; log `results/runs/phase_r_final.txt`, manifest `results/tables/final_manifest.json` (model + detector SHA-256). No rerun is planned.
+None. Phases Q and R are complete. **Run-once evidence (Phase S pre-flight):** `son.evaluate_final` ran **exactly once** on the test layouts 201-203 (2026-12-08), with **`--force` NOT used**; `results/tables/final_manifest.json` records `"force": false` and `"force_reason": null`, plus SHA-256 hashes for the five PPO models (`ppo_v3_seed42/101/202/303/404.zip`) and detector v3 (`d3867ec4...b75b9c3`). No rerun is planned; layouts 201-203 and all `final_*` artifacts are frozen.
 
 ## Decisions
 1. Repo root is `C:\Users\Ezzat-PC\Desktop\Project` (files moved from `drive-download-20261207T132835Z-1-001/` into `data/`, `models/`, and `archive/original_notebooks/`).
@@ -74,6 +61,7 @@ None. Phases Q and R are complete. The Phase R test evaluation was executed **ex
 25. Phase R dry run (`--dry-run`, validation layouts 401-403, budgets 20/20, hybrid 8/11, bootstrap 200): all code paths wrote `results/runs/20261208_170646_dry_run_phase_r/`. The produced `dryrun_ppo_raw.csv` and `dryrun_stress_raw.csv` are byte-identical (SHA256) to the existing `val_sweep_ppo_v3.csv` and `stress_val_raw.csv`, which confirms the frozen-model, scenario, UE-subset and stress logic. No 201-203 data was read by the dry run.
 26. Phase R final run: executed once with `python -m son.evaluate_final` at 2026-12-08, logged to `results/runs/phase_r_final.txt`; outputs `final_*` in `results/tables/` and `results/figures/`. Budgets: random/SA 2000 evaluations, hybrid 26/51/96/206, closed loop 1.5 dB noise on a fixed 75% UE subset, 10,000 paired bootstrap resamples. Models were frozen and unchanged (`git status models/` clean; hashes in `final_manifest.json`). Nothing was tuned or selected from these numbers.
 27. Phase R comparison convention: PPO/hybrid rows are mean ± std over the 5 agent seeds (each seed first averaged over all layout x scenario units); deterministic baselines are mean ± std over the 27 cell / 9 site units. The paired bootstrap resamples the 36 (layout x scenario) units after averaging PPO over seeds, so its CI describes scenario uncertainty, not training-seed variance.
+28. The earlier per-phase plan blocks (Phase N plan, Phase Q plan, Phase Q timing) were removed in Phase S because the phases finished; their content is captured by Decisions 15–16 (Phase N) and 22–24 (Phase Q). The Phase Q timing measurement was 14.8 min per 200k reference run, so 21 runs at 5 parallel processes fit in ~60–75 min.
 
 ## Known issues / failed attempts
 - `colab new -s son --gpu T4` hung/timed out when piped; `colab run --gpu T4 --keep --timeout 0 -s son <script>` works reliably. Also, an existing unmanaged Colab T4 session must be stopped (`colab stop -s <id>`) before allocating a new free-tier T4.
@@ -124,5 +112,5 @@ powershell -ExecutionPolicy Bypass -File scripts\run_sac_v3.ps1
 - [x] Q ablation
 - [x] R final evaluation (once)
 - [ ] S report/README/viva
-- [x] `pytest -q` green (**58 passed** on 2026-12-08, fresh Python 3.12 venv)
+- [x] `pytest -q` green (**65 passed** on 2026-12-08, `.venv` Python 3.12)
 - [x] no FROZEN item changed (`git diff archive/ data/gain_bank_clean.npz src/son/kpi.py` is empty)
