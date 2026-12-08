@@ -1,0 +1,13 @@
+quantity,value,unit,source_tables
+val_hybrid206_cell,1.924,pp,budget_curve_hybrid_val.csv;budget_curve_val.csv
+val_hybrid206_site,1.430,pp,budget_curve_hybrid_val.csv;budget_curve_val.csv
+val_target_miss_cell,0.424,pp,derived from val_hybrid206_cell
+eval_ratio_2000_over_206,9.71,x,final_manifest.json budgets
+final_sa500_cell,9.336,pct,final_budget.csv
+final_sa500_site,16.817,pct,final_budget.csv
+final_hybrid206_cell,9.659,pct,final_budget.csv
+final_hybrid206_site,15.388,pct,final_budget.csv
+test_ppo_minus_random_cell,2.457,pp,final_comparison.csv
+test_ppo_minus_random_site,3.088,pp,final_comparison.csv
+test_ppo_minus_sa_cell,8.758,pp,final_comparison.csv
+test_ppo_minus_sa_site,6.396,pp,final_comparison.csv
