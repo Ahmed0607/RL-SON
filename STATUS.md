@@ -1,9 +1,9 @@
 # STATUS
 
-## Current owner / last agent: OpenCode-DeepSeek, 2026-12-08 16:20
+## Current owner / last agent: OpenCode-DeepSeek, 2026-12-08 17:40
 
 ## NEXT ACTION
-Phase R: run `src/son/evaluate_final.py` **once** on layouts 201–203 (all 12 scenarios): baselines no_action / max_power / greedy_tilt / random_search(2000) / simulated_annealing(2000), 5 frozen PPO v3 last-step and best-of-5, hybrid at total budgets 26/51/96/206, closed loop at 1.5 dB noise / 75% UE subset, Phase P stress axes, and paired bootstrap 95% CI vs random-2000 and SA-2000; write `results/tables/final_*` and `results/figures/final_*.png`, then update STATUS and commit `Phase R: final test evaluation`. Do not tune anything on these numbers.
+Phase S: write `docs/REPORT.md` (problem, architecture, honest scenario history, protocol, methods, validation + final-test results, ablation, stress, detector limitations), `docs/VIVA_QA.md` (20–30 questions), `docs/presentation_outline.md` (12–15 slides naming figure/table files), rebuild `README.md`, extend `scripts/run_all.ps1`, run `pytest -q`, update STATUS (all phases DONE) and tag `v3-final`. Every number must be copied from `results/tables/*.md`, never typed by hand where a table exists.
 
 ## Phase N plan (3 lines, written before coding)
 1. `src/son/envs_v3.py`: `MultiDiscrete([5]*9+[6]*9)` actions, 83-dim rich observation, reward variants a/b/c, best-of-episode tracking; `tests/test_env_v3.py` uses `check_env`.
@@ -40,11 +40,11 @@ One reference 200k run measured at **14.8 min** (2 threads, 21 layouts). 21 runs
 | O | DONE | `src/son/detector_v3.py`, `src/son/closed_loop_v3.py`, `data/son_dataset_v3.csv`, `models/fault_detector_v3.pkl`, `results/tables/detector_v3_val.csv`/`.md`, `results/tables/detector_v3_mask_match_val.csv`/`.md`, `results/tables/closed_loop_v3_val.csv`/`.md`, `results/figures/detector_v3_confusion_matrix.png`, `tests/test_detector_v3.py` | 5 fault types, ±1.5 dB noise, 70–100% UE subsets, context features; RF wins val macro-F1 **0.8925** (HistGB 0.8863, ET 0.8862), accuracy 0.9581. Control-mask exact (failed|partial): 89–100% for faults; failed-mask single-cell 57–67% because -20 dB partial is indistinguishable. Closed loop (noise 1.5) QoS gap oracle vs detected **0.00 cell / 0.00 site** (strict failed mask +0.02 cell) |
 | P | DONE | `src/son/stress_v3.py`, `tests/test_stress_v3.py`, `results/tables/stress_val.csv`/`.md`, `results/tables/stress_val_raw.csv`, `results/figures/stress_val.png` | Frozen 5 PPO v3 agents, no retraining. In-distribution 19.00/22.17. Double-cell (all 36 pairs): **18.79 ± 4.92 cell-like** (no action 35.72, max power 32.79). UE 50%: 19.16/20.81; UE 75%: 19.11/21.37; start 10°/43 dBm: 19.30/22.20; detector noise 0/1.5/3 dB (75% UEs): 19.17/21.37 identical — control mask verified noise-invariant for all 36 val combinations. Worst degradation +0.31 pt |
 | Q | DONE | `src/son/ablation.py`, `scripts/run_ablation.py`, `tests/test_ablation.py`, `models/ppo_v3_ablation/*.zip` (21), `results/tables/ablation_val.csv`/`.md`, `results/tables/ablation_val_raw.csv`, `results/tables/ablation_best_of_5_delta.csv`, `results/figures/ablation.png`, `docs/results.md` §9 | 7 arms x 3 seeds (42,101,202) x 200k steps, validation 401-403 only. Reference best-of-5 **18.48 ± 0.31 cell / 20.95 ± 0.44 site**. Continuous 18.57/20.99 (≈tie); old 36-dim obs 19.11/21.03 (+0.63/+0.08); reward a 18.77/20.90, c 18.76/21.07 (all within noise); 1 layout 19.40/21.07, 5 layouts 19.26/22.01; best-of-5 helps every arm (−0.34 to −2.34 pt) |
-| R | TODO | `src/son/evaluate_final.py`, `results/tables/final_*` | Final test run once, paired bootstrap CI, closed loop, stress numbers |
+| R | DONE | `src/son/evaluate_final.py`, `tests/test_final.py`, `results/tables/final_baselines.csv/.md`, `final_ppo.csv/.md` + `final_ppo_raw.csv`, `final_budget.csv/.md`, `final_hybrid.csv/.md`, `final_closed_loop.csv/.md`, `final_stress.csv/.md` + `final_stress_raw.csv`, `final_bootstrap.csv/.md`, `final_comparison.csv/.md`, `final_manifest.json`, `results/figures/final_*.png`, `results/runs/phase_r_final.txt`, `docs/results.md` §10 | Run once on 201–203. PPO best-of-5 **17.02 ± 1.00 cell / 21.68 ± 0.96 site**; SA-2000 **8.27 / 15.29**, random-2000 14.57 / 18.59. Bootstrap vs random-2000: PPO **+2.46 / +3.09 pt worse** (both CI exclude 0); vs SA-2000 +8.76 / +6.40 worse. Hybrid@206 **9.66 ± 0.53 / 15.39 ± 0.35**: better than random (−4.91 / −3.21), +1.40 cell worse than SA (CI 0.56–2.20) and site tie (+0.10, CI −1.46–1.50). Hybrid@26 ties random cell (+0.24, CI −0.35–0.87). Closed loop gap −0.17 cell / 0.00 site; control mask exact 92.6% cell, 100% site. Double 16.74, UE50 13.82/21.27, UE75 15.70/20.30, start 17.19/21.89, noise flat 15.90/19.97 |
 | S | TODO | `docs/REPORT.md`, `docs/VIVA_QA.md`, `docs/presentation_outline.md`, `README.md` | Report, viva Q&A, slides, final README, tag `v3-final` |
 
 ## In-progress marker
-None. Phase Q is complete; Phase R code is written (`src/son/evaluate_final.py`, `tests/test_final.py`) but the single final test run has **not** been executed yet.
+None. Phases Q and R are complete. The Phase R test evaluation was executed **exactly once** on 2026-12-08; log `results/runs/phase_r_final.txt`, manifest `results/tables/final_manifest.json` (model + detector SHA-256). No rerun is planned.
 
 ## Decisions
 1. Repo root is `C:\Users\Ezzat-PC\Desktop\Project` (files moved from `drive-download-20261207T132835Z-1-001/` into `data/`, `models/`, and `archive/original_notebooks/`).
@@ -72,6 +72,8 @@ None. Phase Q is complete; Phase R code is written (`src/son/evaluate_final.py`,
 23. Phase Q omitted the optional behaviour-cloning warm-start arm, as instructed, because the 7 planned one-factor arms already completed. The best-of-5 axis is a paired comparison from the same rollout and needs no retraining.
 24. Phase Q keeps the full 21-layout set as the reference after the layout arms confirmed it is the best site-outage configuration; no model was retrained or replaced on the basis of the test layouts (untouched).
 25. Phase R dry run (`--dry-run`, validation layouts 401-403, budgets 20/20, hybrid 8/11, bootstrap 200): all code paths wrote `results/runs/20261208_170646_dry_run_phase_r/`. The produced `dryrun_ppo_raw.csv` and `dryrun_stress_raw.csv` are byte-identical (SHA256) to the existing `val_sweep_ppo_v3.csv` and `stress_val_raw.csv`, which confirms the frozen-model, scenario, UE-subset and stress logic. No 201-203 data was read by the dry run.
+26. Phase R final run: executed once with `python -m son.evaluate_final` at 2026-12-08, logged to `results/runs/phase_r_final.txt`; outputs `final_*` in `results/tables/` and `results/figures/`. Budgets: random/SA 2000 evaluations, hybrid 26/51/96/206, closed loop 1.5 dB noise on a fixed 75% UE subset, 10,000 paired bootstrap resamples. Models were frozen and unchanged (`git status models/` clean; hashes in `final_manifest.json`). Nothing was tuned or selected from these numbers.
+27. Phase R comparison convention: PPO/hybrid rows are mean ± std over the 5 agent seeds (each seed first averaged over all layout x scenario units); deterministic baselines are mean ± std over the 27 cell / 9 site units. The paired bootstrap resamples the 36 (layout x scenario) units after averaging PPO over seeds, so its CI describes scenario uncertainty, not training-seed variance.
 
 ## Known issues / failed attempts
 - `colab new -s son --gpu T4` hung/timed out when piped; `colab run --gpu T4 --keep --timeout 0 -s son <script>` works reliably. Also, an existing unmanaged Colab T4 session must be stopped (`colab stop -s <id>`) before allocating a new free-tier T4.
@@ -87,6 +89,9 @@ None. Phase Q is complete; Phase R code is written (`src/son/evaluate_final.py`,
 - Phase P: double-cell outages are not harder than single-cell for this agent (18.79 vs 19.00), so a `ppo_v3b` retrain with 20% double outages is **not** needed. Do not add one without new evidence.
 - Phase Q: at 3 seeds x 200k steps, reward variants a (18.77/20.90) and c (18.76/21.07) are within one seed std of b (18.48/20.95). The earlier single-seed 200k ordering that selected b is therefore not reproduced; this is reported in `docs/results.md` §9 and b is kept as a defensible default, not claimed as a measured improvement. No retraining was done.
 - Phase Q: continuous actions tie discrete actions at best-of-5 (18.57/20.99 vs 18.48/20.95), so the action space is not the bottleneck. The old 36-dim observation is the only arm with a clearly worse last-step cell result (21.46 vs 19.48). Do not re-open the observation design without a new hypothesis.
+- Phase R (honest result): PPO v3 best-of-5 does **not** beat the 2,000-evaluation classical searches on the test layouts: 17.02/21.68 vs random-2000 14.57/18.59 and SA-2000 8.27/15.29. The paired bootstrap excludes zero in the unfavourable direction (+2.46/+3.09 pt vs random, +8.76/+6.40 vs SA). This is reported as measured in `docs/results.md` §10 and must not be spun as a win. The defensible claim remains "good configuration in about 6 network evaluations", and the hybrid at 206 evaluations is competitive with SA-2000 on site but 1.40 pt worse on cell.
+- Phase R: at 26 evaluations the hybrid is statistically tied with random-2000 on cell (+0.24 pt, CI −0.35 to 0.87) and slightly worse on site (+0.89, CI 0.02 to 1.98); its advantage over random-2000 becomes clear from 51 evaluations onward. At 206 it beats random-2000 but not SA-2000 on cell.
+- Phase R closed loop: the detected-mask QoS is 0.17 pt *lower* (better) than the oracle on cell and identical on site. This is measurement-noise randomness on the 75% subset, not evidence that detector errors help; the control mask is exact on 92.6% of cell and 100% of site cases.
 
 ## Commands that work on this machine
 ```powershell
@@ -117,7 +122,7 @@ powershell -ExecutionPolicy Bypass -File scripts\run_sac_v3.ps1
 - [x] O detector v3
 - [x] P stress tests
 - [x] Q ablation
-- [ ] R final evaluation (once)
+- [x] R final evaluation (once)
 - [ ] S report/README/viva
 - [x] `pytest -q` green (**58 passed** on 2026-12-08, fresh Python 3.12 venv)
 - [x] no FROZEN item changed (`git diff archive/ data/gain_bank_clean.npz src/son/kpi.py` is empty)

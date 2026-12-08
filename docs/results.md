@@ -184,3 +184,25 @@ Reading the table:
 ## 9. Phase Q Ablation on Validation Layouts (`results/tables/ablation_val.md`)
 
 Seven arms change exactly one factor from the reference recipe (discrete actions, 83-dim observation, reward b, 21 training layouts); each arm is trained for 200k steps with three agent seeds (42, 101, 202) and evaluated only on validation layouts 401-403. At 200k steps the reference reaches **18.48 +/- 0.31% cell / 20.95 +/- 0.44% site** with best-of-5 selection, so these numbers are not directly comparable to the frozen 500k agents of Phase N; all comparisons below are like-for-like within the ablation. Switching to continuous actions leaves QoS essentially unchanged (**18.57 / 20.99**, i.e. +0.09 / +0.04 pt), so the discrete `MultiDiscrete` parameterisation is not the limiting factor; its main effect is a better last-step policy (18.97 / 21.58) that best-of-5 selection then largely equalises. Replacing the 83-dim observation with the old 36-dim vector costs 0.63 pt on cell at best-of-5 (19.11) and 1.97 pt at the last step, the largest single-factor cell degradation in the study, while the site difference at best-of-5 is only 0.08 pt. Reward variants are indistinguishable at this budget: a gives 18.77 / 20.90 and c 18.76 / 21.07 versus b 18.48 / 20.95, all inside one seed standard deviation, which does not reproduce the single-seed 200k ordering that selected reward b in Phase N — b remains a defensible default, not a demonstrated improvement. Training-layout diversity matters mainly for site outages: 5 layouts gives 19.26 / 22.01 and 1 layout 19.40 / 21.07 versus 18.48 / 20.95 for 21 layouts (+0.78 / +1.06 and +0.92 / +0.12 pt), so the one-layout arm is not clearly worse than five on cell and only the full 21-layout set separates on site. Best-of-5 is the one consistently helpful ingredient in every arm (best minus last from -0.34 to -2.34 pt), and it helps most where the last-step policy is weakest (old observation -2.34 cell, 5 layouts -1.87 site).
+
+## 10. Final Test Evaluation on Layouts 201-203 (`results/tables/final_comparison.md`, `final_bootstrap.md`)
+
+The frozen models were evaluated **once** on the test layouts 201-203, all 12 outage scenarios, with the exact baselines and budgets used on validation; `results/tables/final_manifest.json` records the SHA-256 hashes of the five PPO models and detector v3. QoS outage (%) is:
+
+| Method | Cell | Site |
+|---|---:|---:|
+| no action | 35.62 | 35.22 |
+| max power | 34.63 | 33.81 |
+| greedy tilt | 28.08 | 29.99 |
+| random search, 2000 evaluations | 14.57 | 18.59 |
+| simulated annealing, 2000 evaluations | **8.27** | **15.29** |
+| PPO v3 last step (5 seeds) | 19.22 +/- 0.51 | 23.83 +/- 0.30 |
+| PPO v3 best-of-5 (5 seeds) | 17.02 +/- 1.00 | 21.68 +/- 0.96 |
+| hybrid PPO + annealing, 26 evaluations | 14.81 +/- 1.00 | 19.48 +/- 0.68 |
+| hybrid PPO + annealing, 51 evaluations | 13.20 +/- 0.81 | 17.90 +/- 0.70 |
+| hybrid PPO + annealing, 96 evaluations | 11.39 +/- 0.93 | 16.67 +/- 0.94 |
+| hybrid PPO + annealing, 206 evaluations | 9.66 +/- 0.53 | 15.39 +/- 0.35 |
+
+The paired bootstrap over (layout x scenario) is decisive in both directions. PPO v3 best-of-5 is **worse** than random-2000 by +2.46 pt cell (95% CI 1.68 to 3.22) and +3.09 pt site (1.67 to 4.66), and worse than SA-2000 by +8.76 pt cell (7.22 to 10.31) and +6.40 pt site (3.95 to 8.39). The hybrid at 206 evaluations is **better** than random-2000 by -4.91 pt cell (-5.46 to -4.34) and -3.21 pt site (-4.34 to -2.10), but compared with SA-2000 it is +1.40 pt worse on cell (0.56 to 2.20) and statistically indistinguishable on site (+0.10, CI -1.46 to 1.50). At 26 evaluations the hybrid ties random-2000 on cell (+0.24, CI -0.35 to 0.87) and is slightly worse on site (+0.89, CI 0.02 to 1.98), while PPO alone beats every classical method at 5-10 evaluations. The honest summary is therefore: PPO gives a good configuration with about 6 network evaluations; it does not beat a 2,000-evaluation classical search, and the hybrid closes most but not all of the gap.
+
+The closed loop with detector v3 at 1.5 dB noise and a fixed 75% UE subset gives oracle 15.70% vs detected 15.53% cell (gap -0.17 pt) and 20.30% vs 20.30% site (gap 0.00); the safe control mask is exact on 92.6% of cell cases and 100% of site cases (the diagnostic failed-only mask is exact on 70.4% of cell cases). Stress axes on the frozen models are consistent with validation: double-cell outages 16.74%, UE 50% 13.82 / 21.27, UE 75% 15.70 / 20.30, start 10 deg / 43 dBm 17.19 / 21.89, and detector noise 0 / 1.5 / 3 dB all 15.90 / 19.97. Every stress row remains 15-20 points better than no action, and no stress axis reverses the ranking above.

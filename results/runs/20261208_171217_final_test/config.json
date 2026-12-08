@@ -1,0 +1,89 @@
+{
+  "phase": "R final test evaluation",
+  "dry_run": false,
+  "timestamp_utc": "2026-12-08T15:12:17.149801+00:00",
+  "evaluation_layouts": [
+    201,
+    202,
+    203
+  ],
+  "test_layouts": [
+    201,
+    202,
+    203
+  ],
+  "agent_seeds": [
+    42,
+    101,
+    202,
+    303,
+    404
+  ],
+  "reward": "b",
+  "random_budget": 2000,
+  "sa_budget": 2000,
+  "classical_budgets": [
+    5,
+    10,
+    25,
+    50,
+    100,
+    500,
+    2000
+  ],
+  "hybrid_total_budgets": [
+    26,
+    51,
+    96,
+    206
+  ],
+  "closed_loop": {
+    "noise_db": 1.5,
+    "ue_fraction": 0.75
+  },
+  "n_bootstrap": 10000,
+  "bootstrap_seed": 12345,
+  "force": false,
+  "force_reason": null,
+  "model_sha256": {
+    "ppo_v3_seed42.zip": "aae738881b980abb60b9e6932d7e582f2d9c0b7be2d2f7c6eb44ad2dd6edf61a",
+    "ppo_v3_seed101.zip": "de429adb69d17c7b7d5c7da216072062a9fced33ffa6b27684274a8fb17aac9a",
+    "ppo_v3_seed202.zip": "065866fe8e8872babcdc391776d8baa100cd4715f283a18f4d3432a7e7dc5919",
+    "ppo_v3_seed303.zip": "70de4afb489eaa509ddc8a10fb049ca17b4932b8221118f2d752a8d48755e393",
+    "ppo_v3_seed404.zip": "11a1914639af3075dc32aa7d1a5a3c6bf2d46a84c7076f894f532628ae0be296"
+  },
+  "detector_sha256": "d3867ec4b637c2801497d70b30f52b63ffb0b655b485f8396d54eb987b75b9c3",
+  "row_counts": {
+    "baselines": 180,
+    "ppo": 360,
+    "hybrid": 900,
+    "closed_loop": 180,
+    "stress": 2520,
+    "bootstrap": 36
+  },
+  "outputs": [
+    "C:\\Users\\ADMIN\\Documents\\Default Project\\RL-SON\\results\\tables\\final_baselines.csv",
+    "C:\\Users\\ADMIN\\Documents\\Default Project\\RL-SON\\results\\tables\\final_baselines.md",
+    "C:\\Users\\ADMIN\\Documents\\Default Project\\RL-SON\\results\\tables\\final_ppo.csv",
+    "C:\\Users\\ADMIN\\Documents\\Default Project\\RL-SON\\results\\tables\\final_ppo_raw.csv",
+    "C:\\Users\\ADMIN\\Documents\\Default Project\\RL-SON\\results\\tables\\final_ppo.md",
+    "C:\\Users\\ADMIN\\Documents\\Default Project\\RL-SON\\results\\tables\\final_budget.csv",
+    "C:\\Users\\ADMIN\\Documents\\Default Project\\RL-SON\\results\\tables\\final_budget.md",
+    "C:\\Users\\ADMIN\\Documents\\Default Project\\RL-SON\\results\\tables\\final_hybrid.csv",
+    "C:\\Users\\ADMIN\\Documents\\Default Project\\RL-SON\\results\\tables\\final_hybrid.md",
+    "C:\\Users\\ADMIN\\Documents\\Default Project\\RL-SON\\results\\tables\\final_closed_loop.csv",
+    "C:\\Users\\ADMIN\\Documents\\Default Project\\RL-SON\\results\\tables\\final_closed_loop.md",
+    "C:\\Users\\ADMIN\\Documents\\Default Project\\RL-SON\\results\\tables\\final_stress.csv",
+    "C:\\Users\\ADMIN\\Documents\\Default Project\\RL-SON\\results\\tables\\final_stress.md",
+    "C:\\Users\\ADMIN\\Documents\\Default Project\\RL-SON\\results\\tables\\final_stress_raw.csv",
+    "C:\\Users\\ADMIN\\Documents\\Default Project\\RL-SON\\results\\tables\\final_bootstrap.csv",
+    "C:\\Users\\ADMIN\\Documents\\Default Project\\RL-SON\\results\\tables\\final_bootstrap.md",
+    "C:\\Users\\ADMIN\\Documents\\Default Project\\RL-SON\\results\\tables\\final_comparison.csv",
+    "C:\\Users\\ADMIN\\Documents\\Default Project\\RL-SON\\results\\tables\\final_comparison.md",
+    "C:\\Users\\ADMIN\\Documents\\Default Project\\RL-SON\\results\\tables\\final_manifest.json",
+    "C:\\Users\\ADMIN\\Documents\\Default Project\\RL-SON\\results\\figures\\final_comparison.png",
+    "C:\\Users\\ADMIN\\Documents\\Default Project\\RL-SON\\results\\figures\\final_budget.png",
+    "C:\\Users\\ADMIN\\Documents\\Default Project\\RL-SON\\results\\figures\\final_stress.png",
+    "C:\\Users\\ADMIN\\Documents\\Default Project\\RL-SON\\results\\figures\\final_closed_loop.png"
+  ]
+}

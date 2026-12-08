@@ -1,0 +1,22 @@
+| outage_type   | method              |   budget |   qos_outage_pct |
+|:--------------|:--------------------|---------:|-----------------:|
+| cell          | random_search       |        5 |           28.693 |
+| cell          | simulated_annealing |        5 |           34.823 |
+| cell          | ppo_v3_best5        |        6 |           18.995 |
+| cell          | ppo_v3_last         |        6 |           20.928 |
+| cell          | hybrid_ppo_v3_sa    |        8 |           18.851 |
+| cell          | random_search       |       10 |           27.118 |
+| cell          | simulated_annealing |       10 |           31.545 |
+| cell          | hybrid_ppo_v3_sa    |       11 |           18.178 |
+| cell          | random_search       |       20 |           23.201 |
+| cell          | simulated_annealing |       20 |           27.501 |
+| site          | random_search       |        5 |           28.097 |
+| site          | simulated_annealing |        5 |           29.246 |
+| site          | ppo_v3_best5        |        6 |           22.171 |
+| site          | ppo_v3_last         |        6 |           23.269 |
+| site          | hybrid_ppo_v3_sa    |        8 |           22.146 |
+| site          | random_search       |       10 |           27.331 |
+| site          | simulated_annealing |       10 |           25.67  |
+| site          | hybrid_ppo_v3_sa    |       11 |           21.43  |
+| site          | random_search       |       20 |           24.904 |
+| site          | simulated_annealing |       20 |           24.266 |
