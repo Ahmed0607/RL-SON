@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>5G Self-Healing SON · Interactive NOC Visualizer</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Telemetry Bar -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-pulse" aria-hidden="true"></div>
+        <div>
+          <h1 class="brand-title">5G Self-Healing SON <span class="brand-sub">Interactive NOC</span></h1>
+          <div class="brand-specs">3.5 GHz · 20 MHz · 3 Sites × 3 Sectors · QoS: SINR ≥ 3 dB &amp; RSRP ≥ −100 dBm</div>
+        </div>
+      </div>
+
+      <div class="topbar-controls">
+        <label class="layout-picker">
+          <span class="control-label">UE Layout</span>
+          <select id="layout-select" aria-label="Select UE Layout Seed"></select>
+          <span id="layout-split-badge" class="split-badge split-test">Test (Unseen)</span>
+        </label>
+
+        <button id="theme-toggle" class="icon-btn" type="button" title="Toggle Dark NOC / Projector Light Mode">
+          <span id="theme-icon">☀</span>
+          <span id="theme-label">Projector Light</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main 3-Column NOC Workspace -->
+    <main class="workspace">
+      <!-- LEFT: Fault Injection + Full Model Switcher -->
+      <aside class="panel panel-left">
+        <!-- Section 1: Fault Injection -->
+        <section class="panel-section">
+          <div class="section-header">
+            <h2>1. Fault Scenario</h2>
+            <button id="btn-reset-healthy" class="text-btn" type="button">Reset All Healthy</button>
+          </div>
+
+          <div class="preset-grid" id="fault-presets">
+            <button type="button" class="preset-btn" data-preset="healthy">Healthy</button>
+            <button type="button" class="preset-btn active" data-preset="single_cell">Single Cell</button>
+            <button type="button" class="preset-btn" data-preset="full_site">Full Site</button>
+            <button type="button" class="preset-btn" data-preset="double_cell">Double Cell</button>
+            <button type="button" class="preset-btn" data-preset="partial">Partial −20 dB</button>
+          </div>
+
+          <div class="click-mode-row">
+            <span class="mini-label">Map Click Action:</span>
+            <div class="segmented segmented-sm" id="click-mode-group">
+              <button type="button" class="seg-btn active" data-mode="toggle_fail">Fail Cell</button>
+              <button type="button" class="seg-btn" data-mode="toggle_site">Fail Site</button>
+              <button type="button" class="seg-btn" data-mode="toggle_partial">−20 dB</button>
+            </div>
+          </div>
+
+          <!-- 3x3 Cell Status Matrix synced with Map -->
+          <div class="cell-matrix" id="cell-matrix" aria-label="9-Cell Fault Toggle Matrix"></div>
+        </section>
+
+        <!-- Section 2: Full Model Switcher -->
+        <section class="panel-section model-section">
+          <div class="section-header">
+            <h2>2. Healing Controller</h2>
+            <span id="eval-pill" class="eval-pill">1 eval</span>
+          </div>
+
+          <div id="model-list" class="model-list"></div>
+
+          <!-- Agent Seed Picker (PPO v2 / SAC v3 / PPO v3 / Hybrid) -->
+          <div id="seed-picker-box" class="subcontrol-box hidden">
+            <div class="subcontrol-header">
+              <span class="mini-label">Agent Seed</span>
+              <span class="mini-hint">5 independent training seeds</span>
+            </div>
+            <div class="seed-pills" id="seed-pills"></div>
+          </div>
+
+          <!-- Hybrid Budget Slider (6 -> 26 -> 51 -> 96 -> 206) -->
+          <div id="hybrid-budget-box" class="subcontrol-box hidden">
+            <div class="subcontrol-header">
+              <span class="mini-label">SA Refinement Budget</span>
+              <span id="hybrid-budget-readout" class="mono-accent">206 evals</span>
+            </div>
+            <input
+              id="hybrid-slider"
+              type="range"
+              min="0"
+              max="4"
+              step="1"
+              value="4"
+              aria-label="Hybrid evaluation budget"
+            />
+            <div class="slider-ticks" id="hybrid-ticks"></div>
+            <div class="hybrid-mini-curve" id="hybrid-mini-curve"></div>
+          </div>
+
+          <!-- Honest Engineering Insight Card -->
+          <div class="insight-box" id="model-insight">
+            <div class="insight-title">RF Engineering Note</div>
+            <p id="model-insight-text"></p>
+          </div>
+        </section>
+      </aside>
+
+      <!-- CENTER: Interactive 5G RF Map -->
+      <section class="panel panel-center">
+        <div class="map-toolbar">
+          <div class="toolbar-group">
+            <span class="mini-label">Overlay:</span>
+            <div class="segmented" id="overlay-group">
+              <button type="button" class="seg-btn active" data-overlay="status">Rescue Status</button>
+              <button type="button" class="seg-btn" data-overlay="sinr">SINR (dB)</button>
+              <button type="button" class="seg-btn" data-overlay="rsrp">RSRP (dBm)</button>
+              <button type="button" class="seg-btn" data-overlay="cell">Serving Cell</button>
+            </div>
+          </div>
+
+          <div class="toolbar-group">
+            <label class="toggle-chip">
+              <input type="checkbox" id="toggle-beams" checked />
+              <span>Handover Beams</span>
+            </label>
+            <label class="toggle-chip">
+              <input type="checkbox" id="toggle-wedges" checked />
+              <span>Sector Wedges</span>
+            </label>
+            <label class="toggle-chip">
+              <input type="checkbox" id="toggle-labels" checked />
+              <span>RF Labels</span>
+            </label>
+            <button id="btn-peek-before" type="button" class="peek-btn" title="Hold or toggle to compare against unhealed outage">
+              Hold: Peek Outage
+            </button>
+          </div>
+        </div>
+
+        <div class="map-stage" id="map-stage">
+          <svg
+            id="rf-map"
+            class="rf-map"
+            viewBox="-205 -205 410 410"
+            preserveAspectRatio="xMidYMid meet"
+            role="img"
+            aria-label="Interactive 5G 3-site 9-sector RF map"
+          >
+            <defs>
+              <filter id="glow-emerald" x="-60%" y="-60%" width="220%" height="220%">
+                <feGaussianBlur stdDeviation="2.6" result="blur" />
+                <feMerge>
+                  <feMergeNode in="blur" />
+                  <feMergeNode in="SourceGraphic" />
+                </feMerge>
+              </filter>
+              <filter id="glow-red" x="-50%" y="-50%" width="200%" height="200%">
+                <feGaussianBlur stdDeviation="2.2" result="blur" />
+                <feMerge>
+                  <feMergeNode in="blur" />
+                  <feMergeNode in="SourceGraphic" />
+                </feMerge>
+              </filter>
+              <pattern id="hatch-fail" width="6" height="6" patternTransform="rotate(45 0 0)" patternUnits="userSpaceOnUse">
+                <line x1="0" y1="0" x2="0" y2="6" stroke="#f43f5e" stroke-width="1.6" stroke-opacity="0.55" />
+              </pattern>
+              <pattern id="hatch-partial" width="6" height="6" patternTransform="rotate(-45 0 0)" patternUnits="userSpaceOnUse">
+                <line x1="0" y1="0" x2="0" y2="6" stroke="#f59e0b" stroke-width="1.6" stroke-opacity="0.6" />
+              </pattern>
+            </defs>
+
+            <g id="layer-grid"></g>
+            <g id="layer-wedges"></g>
+            <g id="layer-beams"></g>
+            <g id="layer-ues"></g>
+            <g id="layer-sites"></g>
+            <g id="layer-labels"></g>
+          </svg>
+
+          <!-- Loading indicator for 2,000-eval searches -->
+          <div id="map-loading" class="map-loading hidden">
+            <div class="spinner"></div>
+            <span id="loading-text">Running optimization…</span>
+          </div>
+
+          <!-- Peek mode banner -->
+          <div id="peek-banner" class="peek-banner hidden">
+            PEEKING: UNHEALED OUTAGE (NO ACTION)
+          </div>
+
+          <!-- Hover UE Inspector -->
+          <div id="ue-tooltip" class="ue-tooltip hidden" role="tooltip"></div>
+        </div>
+
+        <!-- Bottom Legend / Colorbar -->
+        <div class="map-footer" id="map-footer"></div>
+      </section>
+
+      <!-- RIGHT: Live KPI Telemetry + 3x3 Per-Cell RF Parameters -->
+      <aside class="panel panel-right">
+        <section class="panel-section">
+          <div class="section-header">
+            <h2>Live Network KPIs</h2>
+            <span id="compute-badge" class="mono-muted">0.0 ms</span>
+          </div>
+
+          <div class="kpi-grid" id="kpi-grid">
+            <div class="kpi-card kpi-hero">
+              <div class="kpi-label">QoS Outage %</div>
+              <div class="kpi-main">
+                <span id="kpi-qos-after" class="kpi-value">--</span>
+                <span id="kpi-qos-delta" class="kpi-delta">--</span>
+              </div>
+              <div class="kpi-sub">
+                <span>Outage: <strong id="kpi-qos-before">--</strong></span>
+                <span>Healthy: <strong id="kpi-qos-healthy">--</strong></span>
+              </div>
+            </div>
+
+            <div class="kpi-card">
+              <div class="kpi-label">Rescued UEs</div>
+              <div class="kpi-main">
+                <span id="kpi-rescued" class="kpi-value val-emerald">--</span>
+                <span id="kpi-regressed" class="kpi-sub-pill">0 regressed</span>
+              </div>
+              <div class="kpi-sub">
+                <span>Still Out: <strong id="kpi-still-out">--</strong></span>
+                <span>Handovers: <strong id="kpi-handovers">--</strong></span>
+              </div>
+            </div>
+
+            <div class="kpi-card">
+              <div class="kpi-label">Mean SINR</div>
+              <div class="kpi-main">
+                <span id="kpi-sinr-after" class="kpi-value">--</span>
+                <span id="kpi-sinr-delta" class="kpi-delta">--</span>
+              </div>
+              <div class="kpi-sub">
+                <span>Before: <strong id="kpi-sinr-before">--</strong></span>
+              </div>
+            </div>
+
+            <div class="kpi-card">
+              <div class="kpi-label">5th-Pctl SINR (Edge)</div>
+              <div class="kpi-main">
+                <span id="kpi-p05-after" class="kpi-value">--</span>
+                <span id="kpi-p05-delta" class="kpi-delta">--</span>
+              </div>
+              <div class="kpi-sub">
+                <span>Before: <strong id="kpi-p05-before">--</strong></span>
+              </div>
+            </div>
+
+            <div class="kpi-card">
+              <div class="kpi-label">Throughput</div>
+              <div class="kpi-main">
+                <span id="kpi-tp-after" class="kpi-value">--</span>
+                <span id="kpi-tp-delta" class="kpi-delta">--</span>
+              </div>
+              <div class="kpi-sub">
+                <span>Before: <strong id="kpi-tp-before">--</strong></span>
+              </div>
+            </div>
+
+            <div class="kpi-card">
+              <div class="kpi-label">Network Budget</div>
+              <div class="kpi-main">
+                <span id="kpi-evals" class="kpi-value">--</span>
+                <span class="kpi-unit">evals</span>
+              </div>
+              <div class="kpi-sub">
+                <span>RLF: <strong id="kpi-rlf-after">--</strong></span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Optional PPO Best-of-5 Trace Strip -->
+          <div id="ppo-trace-box" class="trace-box hidden">
+            <div class="subcontrol-header">
+              <span class="mini-label">PPO v3 Best-of-5 Rollout Trace</span>
+              <span class="mini-hint">QoS % per step</span>
+            </div>
+            <div class="trace-steps" id="ppo-trace-steps"></div>
+          </div>
+        </section>
+
+        <!-- Per-Cell RF Control Table -->
+        <section class="panel-section rf-table-section">
+          <div class="section-header">
+            <h2>Antenna Tilt &amp; Power (9 Cells)</h2>
+            <span class="mini-hint">Baseline: 10° · 40 dBm</span>
+          </div>
+          <div class="rf-cells-list" id="rf-cells-list"></div>
+        </section>
+      </aside>
+    </main>
+  </div>
+
+  <script type="module" src="/static/app.js"></script>
+</body>
+</html>
