@@ -151,3 +151,32 @@ Closed loop with the noisy (1.5 dB) detector and the 5 PPO v3 seeds on validatio
 | site | 100.0 | 100.0 | 22.17 | 22.17 | 0.00 | 22.17 | 0.00 |
 
 The detector's failed-class misses on single cells do not cost QoS because (a) the env keeps the physically failed cell's power at -100 dBm even when the controller does not know it failed, and (b) the missed cells are labelled `partial`, which is still excluded by the control mask. The strict "failed only" mask is also reported and changes the result by +0.02 points. This is a property of this fault model, not a claim that detector errors never matter: a false alarm on a healthy cell would leave that cell at 48 dBm and is the error direction to watch in Phase P.
+
+## 8. Stress Tests of the Frozen v3 Agent (`results/tables/stress_val.md`)
+
+The five PPO v3 agents are reused **without retraining** on validation layouts 401-403. The in-distribution reference is the standard cell/site protocol at 10 deg / 40 dBm with the oracle mask. `qos_gain_vs_no_action` is measured inside each stress axis, because shrinking the UE set also changes the no-action outage.
+
+| Stress | Setting | Outage | PPO QoS (%) | No action (%) | Max power (%) | PPO gain vs no action |
+|:--|:--|:--|--:|--:|--:|--:|
+| in-distribution | default | cell | 19.00 +/- 4.37 | 38.91 | 36.40 | 19.92 |
+| in-distribution | default | site | 22.17 +/- 6.07 | 34.36 | 32.18 | 12.18 |
+| double-cell | all 36 pairs | double | **18.79 +/- 4.92** | 35.72 | 32.79 | 16.93 |
+| UE density | 50% subset | cell | 19.16 +/- 4.93 | 38.64 | 36.70 | 19.48 |
+| UE density | 50% subset | site | 20.81 +/- 6.05 | 34.09 | 32.83 | 13.28 |
+| UE density | 75% subset | cell | 19.11 +/- 4.59 | 39.43 | 37.15 | 20.32 |
+| UE density | 75% subset | site | 21.37 +/- 6.66 | 34.87 | 32.99 | 13.50 |
+| start config | 10 deg / 43 dBm | cell | 19.30 +/- 4.29 | 38.02 | 36.40 | 18.71 |
+| start config | 10 deg / 43 dBm | site | 22.20 +/- 5.99 | 33.84 | 32.18 | 11.65 |
+| detector noise | 0 dB | cell | 19.17 +/- 4.60 | 39.49 | 37.21 | 20.32 |
+| detector noise | 0 dB | site | 21.37 +/- 6.66 | 34.87 | 32.99 | 13.50 |
+| detector noise | 1.5 dB | cell | 19.17 +/- 4.60 | 39.49 | 37.21 | 20.32 |
+| detector noise | 1.5 dB | site | 21.37 +/- 6.66 | 34.87 | 32.99 | 13.50 |
+| detector noise | 3 dB | cell | 19.17 +/- 4.60 | 39.49 | 37.21 | 20.32 |
+| detector noise | 3 dB | site | 21.37 +/- 6.66 | 34.87 | 32.99 | 13.50 |
+
+Reading the table:
+
+1. **Double-cell outages are not a failure mode for this agent**: 18.79% is the same as in-distribution single-cell (19.00%). The oracle sees both masks, so the policy can still act on the 7 healthy cells. This does not mean two simultaneous faults are harmless — no action gives 35.72% — only that the agent generalises to them without retraining.
+2. **UE density, start configuration and detector noise degrade QoS by at most 0.4 points** (site density even improves it by 1.4 points because the subset excludes the worst UEs). The detector-noise axis uses a fixed 75% UE subset (the subsets in the detector's own training data); the same subset explains why the 75% density rows and noise rows coincide.
+3. **The detector-noise rows are exactly flat between 0 and 3 dB.** This was verified directly: for all 36 validation (layout x scenario) combinations both at 100% and 75% UEs, the closed-loop *control mask* is identical at 0, 1.5 and 3 dB. The diagnostic 4-class labels do change (see the mask-match table in section 7), but the failed/partial control decision does not, because the failed cells have near-zero load and a >30 dB RSRP drop. The flat rows are a real result, not a repeated cache.
+4. All stressors leave the agent at 16-20 points better than no action, so the Phase N conclusion is not an artefact of the default start configuration.

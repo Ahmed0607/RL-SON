@@ -290,7 +290,9 @@ class SonCompensationEnvV3(gym.Env):
             self.start_power_dbm = float(options["start_power_dbm"])
 
         self.ue_indices = None
-        if options is not None and options.get("ue_fraction") is not None:
+        if options is not None and options.get("ue_indices") is not None:
+            self.ue_indices = np.asarray(options["ue_indices"], dtype=np.int64)
+        elif options is not None and options.get("ue_fraction") is not None:
             bank = self.gain_banks[self.active_bank_idx]
             n_ues = next(iter(bank.values())).shape[0]
             frac = float(np.clip(options["ue_fraction"], 0.05, 1.0))

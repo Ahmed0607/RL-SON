@@ -31,13 +31,18 @@ from son.kpi import compute_kpis, mix_gain_bank
 
 
 def _default_kpi(
-    gain_bank: Mapping[float, np.ndarray], true_mask: np.ndarray | None = None
+    gain_bank: Mapping[float, np.ndarray],
+    true_mask: np.ndarray | None = None,
+    ue_indices: np.ndarray | None = None,
 ) -> dict[str, Any]:
     tilts = np.full(NUM_CELLS, DEFAULT_TILT_DEG, dtype=np.float32)
     powers = np.full(NUM_CELLS, DEFAULT_POWER_DBM, dtype=np.float32)
     if true_mask is not None:
         powers[true_mask] = FAILED_POWER_DBM
-    return compute_kpis(mix_gain_bank(gain_bank, tilts), tilts, powers)
+    gains = mix_gain_bank(gain_bank, tilts)
+    if ue_indices is not None:
+        gains = gains[ue_indices]
+    return compute_kpis(gains, tilts, powers)
 
 
 def _noisy_kpi(
@@ -45,8 +50,9 @@ def _noisy_kpi(
     true_mask: np.ndarray,
     noise_db: float,
     rng: np.random.Generator,
+    ue_indices: np.ndarray | None = None,
 ) -> dict[str, Any]:
-    kpi = _default_kpi(gain_bank, true_mask)
+    kpi = _default_kpi(gain_bank, true_mask, ue_indices=ue_indices)
     if noise_db > 0:
         kpi = {k: (v.copy() if isinstance(v, np.ndarray) else v) for k, v in kpi.items()}
         kpi["cell_mean_rsrp_dbm"] = np.asarray(kpi["cell_mean_rsrp_dbm"], dtype=np.float32) + rng.normal(

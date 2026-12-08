@@ -36,6 +36,7 @@ def rollout_v3(
     start_tilt_deg: float = DEFAULT_TILT_DEG,
     start_power_dbm: float = DEFAULT_POWER_DBM,
     ue_fraction: float | None = None,
+    ue_indices: np.ndarray | None = None,
     physical_failed_mask: np.ndarray | None = None,
     deterministic: bool = True,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -62,6 +63,7 @@ def rollout_v3(
             "start_tilt_deg": start_tilt_deg,
             "start_power_dbm": start_power_dbm,
             "ue_fraction": ue_fraction,
+            "ue_indices": None if ue_indices is None else np.asarray(ue_indices, dtype=np.int64),
         }
     )
     last: dict[str, Any] | None = None

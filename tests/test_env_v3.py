@@ -92,6 +92,14 @@ def test_double_outage_and_ue_fraction_options(bank):
     assert info2["n_ues"] == int(round(0.5 * n_full))
 
 
+def test_explicit_ue_indices_are_used(bank):
+    env = SonCompensationEnvV3([bank])
+    n_full = next(iter(bank.values())).shape[0]
+    idx = np.arange(0, n_full, 2)
+    _, info = env.reset(seed=3, options={"cell_idx": 0, "ue_indices": idx})
+    assert info["n_ues"] == len(idx)
+
+
 def test_detected_and_physical_masks_can_differ(bank):
     env = SonCompensationEnvV3([bank])
     control = np.zeros(NUM_CELLS, dtype=bool)
