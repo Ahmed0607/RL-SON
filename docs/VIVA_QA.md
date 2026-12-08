@@ -57,9 +57,9 @@ drop, so the mask decision is robust even though the 4-class labels change. The 
 
 **8. Why is the failed-mask match only ~70 %?**
 A −20 dB partial reduction is physically almost indistinguishable from a full outage, so
-the diagnostic **failed-only** mask is exact on 70.37 % of test cell cases (57.4–66.7 % for
+the diagnostic **failed-only** mask is exact on 70.37 % of test cell cases (57.41-66.67 % for
 single-cell validation scenarios). The safe **control mask** (failed or partial) is exact on
-92.6 % of test cell cases and 100 % of site cases, and the closed loop uses that control
+92.59 % of test cell cases and 100 % of site cases, and the closed loop uses that control
 mask. Source: `final_closed_loop.md`, `detector_v3_mask_match_val.md`.
 
 **9. Why keep reward b if the ablation shows no difference?**
@@ -105,7 +105,7 @@ is already slightly better than hybrid-206 (9.66). State the scope. Source:
 `final_budget.md`, `phase_s_derived_gaps.csv`.
 
 **15. Does the detector hurt end-to-end QoS?**
-No measurable loss: control-mask exact 92.6 % cell and 100 % site; QoS gap −0.17 pt cell
+No measurable loss: control-mask exact 92.59 % cell and 100 % site; QoS gap -0.17 pt cell
 and 0.00 site. This is because misses land in the partial class (still excluded by the
 control mask) and the failed cell stays physically at −100 dBm. Source:
 `final_closed_loop.md`.
@@ -164,7 +164,7 @@ weak point. Source: `final_ppo.md`, `final_stress.md`.
 **25. What should the reader *not* conclude?**
 Do not conclude that PPO beats 2,000-evaluation search (it does not), that the target was
 met on test (the cell CI exceeds 1.5), that the hybrid is 10× cheaper on cell (SA-500 is
-already better), or that the detector is perfect (failed mask 70.4 % on test cell). The
+already better), or that the detector is perfect (failed mask 70.37 % on test cell). The
 honest claims are: good configuration in ~6 evaluations; hybrid competitive at 206 on site
 but 1.40 pt behind SA on cell; no measurable closed-loop loss. Source:
 `final_bootstrap.md`, `final_budget.md`, `final_closed_loop.md`.

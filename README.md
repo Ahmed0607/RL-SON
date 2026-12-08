@@ -177,8 +177,8 @@ RL-SON/
    evaluations", not "state of the art".
 2. **Hybrid cell gap.** Hybrid-206 is 1.40 pt worse than SA-2000 on cell; SA-500 is already
    better. The ~10× claim holds on site, not on cell.
-3. **Detector limits.** Failed-only mask exact on 70.4 % of test cell cases; −20 dB partial
-   faults are nearly indistinguishable from full outages. The control mask (92.6 % cell,
+3. **Detector limits.** Failed-only mask exact on 70.37 % of test cell cases; -20 dB partial
+   faults are nearly indistinguishable from full outages. The control mask (92.59 % cell,
    100 % site) is safer but not perfect.
 4. **Flat noise axis.** The control mask does not change at 0/1.5/3 dB, so that stress axis
    measures mask stability, not graceful degradation.

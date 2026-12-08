@@ -213,8 +213,8 @@ Random forest wins on validation with **macro-F1 0.8925**, accuracy 0.9581 (Hist
 ExtraTrees 0.8862). Class F1: healthy 0.985, failed 0.893, partial 0.783, degraded
 neighbour 0.909.
 
-At 1.5 dB noise the exact **failed-only** mask is 63.0 % for single-cell scenarios and
-100 % for site; the safe **control mask** (failed or partial) is 88.9 % and 100 %. A −20 dB
+At 1.5 dB noise the exact **failed-only** mask is 62.96 % for single-cell scenarios and
+100 % for site; the safe **control mask** (failed or partial) is 88.89 % and 100 %. A -20 dB
 partial reduction is nearly indistinguishable from a full outage, which is why the
 diagnostic failed mask is imperfect (57.41 % at 0 dB, 62.96 % at 1.5 dB, 66.67 % at 3 dB
 for single-cell outages). The closed loop consumes the control mask, so the QoS is
@@ -320,8 +320,8 @@ Detector v3 at 1.5 dB noise on a fixed 75 % UE subset:
 
 The correct description is **"no measurable loss"**. The cell sign is measurement noise on
 the fixed subset, not evidence that detector errors help; never say "better than the
-oracle". The failed-only mask is exact on 70.4 % of cell cases, the safe control mask on
-92.6 %; site is exact on both.
+oracle". The failed-only mask is exact on 70.37 % of cell cases, the safe control mask on
+92.59 %; site is exact on both.
 
 ---
 
@@ -368,10 +368,10 @@ reverses the ranking, and every row remains 15–20 points better than no action
 
 ## 11. Limitations
 
-- **Detector diagnostic accuracy.** The failed-only mask is exact on 70.4 % of test cell
+- **Detector diagnostic accuracy.** The failed-only mask is exact on 70.37 % of test cell
   cases. A −20 dB partial fault is nearly indistinguishable from a full outage, and a
   false alarm on a healthy cell is the error direction to watch. The control mask is safer
-  (92.6 % cell, 100 % site) but is not perfect.
+  (92.59 % cell, 100 % site) but is not perfect.
 - **Noise axis is flat by construction.** The control mask did not change at 0/1.5/3 dB for
   any validation or test combination, so the stress result measures mask stability, not
   graceful degradation of the detector.

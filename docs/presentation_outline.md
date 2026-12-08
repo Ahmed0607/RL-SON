@@ -78,7 +78,7 @@ repo. Numbers match `results/tables/*.md`; derived gaps are in
 
 ## Slide 12 — Closed loop on test
 - Detector-driven QoS vs oracle: cell −0.17 pt, site 0.00 pt — "no measurable loss".
-- Control mask exact 92.6 % cell / 100 % site; failed-only mask 70.4 % cell.
+- Control mask exact 92.59 % cell / 100 % site; failed-only mask 70.37 % cell.
 - The negative gap is noise; never claim "better than the oracle".
 - **Files:** `results/figures/final_closed_loop.png`,
   `results/tables/final_closed_loop.md`
@@ -100,6 +100,6 @@ repo. Numbers match `results/tables/*.md`; derived gaps are in
 ## Slide 15 — Conclusions and limitations
 - Defensible claim: good configuration in ~6 evaluations; hybrid competitive at 206 on site.
 - Do not claim the +1.5 pt target was met (validation miss 0.42; test cell CI upper 2.20).
-- Detector failed-mask 70.4 % on test cell; −20 dB partials are the hard boundary.
+- Detector failed-mask 70.37 % on test cell; -20 dB partials are the hard boundary.
 - **Files:** `results/tables/final_bootstrap.md`,
   `results/tables/final_manifest.json`

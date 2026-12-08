@@ -1,9 +1,9 @@
 # STATUS
 
-## Current owner / last agent: OpenCode-DeepSeek, 2026-12-08 17:40
+## Current owner / last agent: OpenCode-DeepSeek, 2026-12-08 18:30
 
 ## NEXT ACTION
-Phase S: write `docs/REPORT.md` (problem, architecture, honest scenario history, protocol, methods, validation + final-test results, ablation, stress, detector limitations), `docs/VIVA_QA.md` (20–30 questions), `docs/presentation_outline.md` (12–15 slides naming figure/table files), rebuild `README.md`, extend `scripts/run_all.ps1`, run `pytest -q`, update STATUS (all phases DONE) and tag `v3-final`. Every number must be copied from `results/tables/*.md`, never typed by hand where a table exists.
+Project complete; viva preparation only.
 
 ## Phase table
 | Phase | Status | Artifact paths | Key numbers / notes |
@@ -28,10 +28,10 @@ Phase S: write `docs/REPORT.md` (problem, architecture, honest scenario history,
 | P | DONE | `src/son/stress_v3.py`, `tests/test_stress_v3.py`, `results/tables/stress_val.csv`/`.md`, `results/tables/stress_val_raw.csv`, `results/figures/stress_val.png` | Frozen 5 PPO v3 agents, no retraining. In-distribution 19.00/22.17. Double-cell (all 36 pairs): **18.79 ± 4.92 cell-like** (no action 35.72, max power 32.79). UE 50%: 19.16/20.81; UE 75%: 19.11/21.37; start 10°/43 dBm: 19.30/22.20; detector noise 0/1.5/3 dB (75% UEs): 19.17/21.37 identical — control mask verified noise-invariant for all 36 val combinations. Worst degradation +0.31 pt |
 | Q | DONE | `src/son/ablation.py`, `scripts/run_ablation.py`, `tests/test_ablation.py`, `models/ppo_v3_ablation/*.zip` (21), `results/tables/ablation_val.csv`/`.md`, `results/tables/ablation_val_raw.csv`, `results/tables/ablation_best_of_5_delta.csv`, `results/figures/ablation.png`, `docs/results.md` §9 | 7 arms x 3 seeds (42,101,202) x 200k steps, validation 401-403 only. Reference best-of-5 **18.48 ± 0.31 cell / 20.95 ± 0.44 site**. Continuous 18.57/20.99 (≈tie); old 36-dim obs 19.11/21.03 (+0.63/+0.08); reward a 18.77/20.90, c 18.76/21.07 (all within noise); 1 layout 19.40/21.07, 5 layouts 19.26/22.01; best-of-5 helps every arm (−0.34 to −2.34 pt) |
 | R | DONE | `src/son/evaluate_final.py`, `tests/test_final.py`, `results/tables/final_baselines.csv/.md`, `final_ppo.csv/.md` + `final_ppo_raw.csv`, `final_budget.csv/.md`, `final_hybrid.csv/.md`, `final_closed_loop.csv/.md`, `final_stress.csv/.md` + `final_stress_raw.csv`, `final_bootstrap.csv/.md`, `final_comparison.csv/.md`, `final_manifest.json`, `results/figures/final_*.png`, `results/runs/phase_r_final.txt`, `docs/results.md` §10 | Run once on 201–203. PPO best-of-5 **17.02 ± 1.00 cell / 21.68 ± 0.96 site**; SA-2000 **8.27 / 15.29**, random-2000 14.57 / 18.59. Bootstrap vs random-2000: PPO **+2.46 / +3.09 pt worse** (both CI exclude 0); vs SA-2000 +8.76 / +6.40 worse. Hybrid@206 **9.66 ± 0.53 / 15.39 ± 0.35**: better than random (−4.91 / −3.21), +1.40 cell worse than SA (CI 0.56–2.20) and site tie (+0.10, CI −1.46–1.50). Hybrid@26 ties random cell (+0.24, CI −0.35–0.87). Closed loop gap −0.17 cell / 0.00 site; control mask exact 92.6% cell, 100% site. Double 16.74, UE50 13.82/21.27, UE75 15.70/20.30, start 17.19/21.89, noise flat 15.90/19.97 |
-| S | IN_PROGRESS | `docs/REPORT.md`, `docs/VIVA_QA.md`, `docs/presentation_outline.md`, `README.md`, `scripts/run_all.ps1`, `results/tables/phase_s_derived_gaps.csv` | All Phase S documents and the v3 `run_all.ps1` written; `run_all.ps1` smoke test passes (65 pytest, all finished steps skipped, Phase R message printed, `evaluate_final` never invoked). Remaining: number audit, path check, final STATUS, tag `v3-final` |
+| S | DONE | `docs/REPORT.md`, `docs/VIVA_QA.md`, `docs/presentation_outline.md`, `README.md`, `scripts/run_all.ps1`, `scripts/audit_numbers.py`, `scripts/check_paths.py`, `results/tables/phase_s_derived_gaps.csv` | Report, 25-question viva Q&A, 15-slide outline, v3 README, v3 `run_all.ps1` (never calls `evaluate_final`). Acceptance: `pytest -q` **65 passed** (2026-12-08); number audit **566/566 decimal numbers** matched to `results/tables/*` (5 historical/Python-version values allowlisted); **71/71** referenced paths exist; frozen paths show no diff; tag `v3-final` |
 
 ## In-progress marker
-None. Phases Q and R are complete. **Run-once evidence (Phase S pre-flight):** `son.evaluate_final` ran **exactly once** on the test layouts 201-203 (2026-12-08), with **`--force` NOT used**; `results/tables/final_manifest.json` records `"force": false` and `"force_reason": null`, plus SHA-256 hashes for the five PPO models (`ppo_v3_seed42/101/202/303/404.zip`) and detector v3 (`d3867ec4...b75b9c3`). No rerun is planned; layouts 201-203 and all `final_*` artifacts are frozen.
+None. Phases A–S are complete and the project is frozen. **Run-once evidence (Phase S pre-flight):** `son.evaluate_final` ran **exactly once** on the test layouts 201-203 (2026-12-08), with **`--force` NOT used**; `results/tables/final_manifest.json` records `"force": false` and `"force_reason": null`, plus SHA-256 hashes for the five PPO models (`ppo_v3_seed42/101/202/303/404.zip`) and detector v3 (`d3867ec4...b75b9c3`). No rerun is planned; layouts 201-203 and all `final_*` artifacts are frozen.
 
 ## Decisions
 1. Repo root is `C:\Users\Ezzat-PC\Desktop\Project` (files moved from `drive-download-20261207T132835Z-1-001/` into `data/`, `models/`, and `archive/original_notebooks/`).
@@ -111,6 +111,6 @@ powershell -ExecutionPolicy Bypass -File scripts\run_sac_v3.ps1
 - [x] P stress tests
 - [x] Q ablation
 - [x] R final evaluation (once)
-- [ ] S report/README/viva
+- [x] S report/README/viva
 - [x] `pytest -q` green (**65 passed** on 2026-12-08, `.venv` Python 3.12)
 - [x] no FROZEN item changed (`git diff archive/ data/gain_bank_clean.npz src/son/kpi.py` is empty)
