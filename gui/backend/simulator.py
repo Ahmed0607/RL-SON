@@ -15,6 +15,7 @@ from typing import Any, Literal
 import joblib
 import numpy as np
 import pandas as pd
+import torch
 from stable_baselines3 import PPO, SAC
 
 from son.baselines import POWER_LEVELS, _score
@@ -69,8 +70,10 @@ ModelName = Literal[
     "simulated_annealing",
 ]
 
-HYBRID_BUDGETS: tuple[int, ...] = (6, 26, 51, 96, 206)
-HYBRID_EXTRA_BUDGETS: tuple[int, ...] = (20, 45, 90, 200)
+PPO_BUDGETS: tuple[int, ...] = (6, 26, 51, 101, 200)
+HYBRID_BUDGETS: tuple[int, ...] = (6, 26, 51, 96, 206, 506, 1030)
+HYBRID_BASE_EXTRA_BUDGETS: tuple[int, ...] = (20, 45, 90, 200)
+HYBRID_EXTENDED_EXTRA: dict[int, int] = {506: 500, 1030: 1024}
 CLASSICAL_BUDGET = 2000
 DETECTOR_V3_PATH = MODELS_DIR / "fault_detector_v3.pkl"
 
@@ -291,13 +294,14 @@ class SonGuiEngine:
             },
             {
                 "id": "ppo_v3",
-                "name": "PPO v3 (Best-of-5, 6 evals)",
+                "name": "PPO v3 (Best-of-N, 6–200)",
                 "group": "RL Policies",
                 "supports_seed": True,
                 "supports_budget": False,
+                "supports_ppo_budget": True,
                 "default_evals": 6,
                 "available": any((MODELS_DIR / f"ppo_v3_seed{s}.zip").exists() for s in SEEDS),
-                "summary": "83-dim RF telemetry observation, discrete tilt×power actions, Best-of-5 rollout in just 6 network evaluations. Scrub S0–S5 to watch it tune live!",
+                "summary": "83-dim RF telemetry observation & discrete tilt×power actions. 6 evals = frozen deterministic Best-of-5; drag up to 200 evals to test multi-rollout stochastic PPO policy sampling!",
             },
             {
                 "id": "hybrid",
@@ -305,9 +309,10 @@ class SonGuiEngine:
                 "group": "Hybrid RL + Search",
                 "supports_seed": True,
                 "supports_budget": True,
+                "supports_ppo_budget": False,
                 "default_evals": 206,
                 "available": any((MODELS_DIR / f"ppo_v3_seed{s}.zip").exists() for s in SEEDS),
-                "summary": "Warm-starts Simulated Annealing from PPO v3's 6-eval solution — drag the budget slider to watch users recover.",
+                "summary": "Warm-starts Simulated Annealing from PPO v3's 6-eval solution — drag the budget slider from 6 up to 1,030 evals to watch users recover.",
             },
             {
                 "id": "random_search",
@@ -348,6 +353,7 @@ class SonGuiEngine:
                 "rlf_rsrp_dbm": float(RLF_RSRP_DBM),
             },
             "agent_seeds": [int(s) for s in SEEDS],
+            "ppo_budgets": list(PPO_BUDGETS),
             "hybrid_budgets": list(HYBRID_BUDGETS),
             "detector_v3_available": DETECTOR_V3_PATH.exists(),
             "models": available_models,
@@ -655,7 +661,7 @@ class SonGuiEngine:
 
         return chosen_kpi, trace, best_step, n_evals
 
-    def _run_hybrid_checkpoints(
+    def _run_ppo_v3_budget_checkpoints(
         self,
         layout_seed: int,
         agent_seed: int,
@@ -664,10 +670,16 @@ class SonGuiEngine:
         cell_states: list[str],
         partial_drop_db: float,
         ue_density_pct: int,
-    ) -> dict[int, dict[str, Any]]:
-        """Run PPO v3 + SA up to 206 total evals, caching full KPI dict at every slider budget."""
+    ) -> tuple[dict[int, dict[str, Any]], list[dict[str, Any]], int]:
+        """Run PPO v3 Best-of-N across budgets (6 -> 26 -> 51 -> 101 -> 200 evals).
+
+        Eval 1..6 is the exact frozen deterministic 5-step rollout (Best-of-5).
+        Evals 7..200 draw additional 5-step rollouts from PPO v3's learned stochastic
+        policy distribution (deterministic=False, fixed torch seed) and keep the
+        best-so-far configuration at every checkpoint.
+        """
         cache_key = (
-            "hybrid",
+            "ppo_v3_budget",
             layout_seed,
             ue_density_pct,
             tuple(cell_states),
@@ -679,31 +691,75 @@ class SonGuiEngine:
         if cached is not None:
             return cached
 
-        best_ppo_kpi, _, _, _ = self._run_ppo_v3_rollout(
+        best_kpi, trace, best_step, _ = self._run_ppo_v3_rollout(
             agent_seed, bank, control_mask, cell_states, partial_drop_db, selected_step=None
         )
-        snapshots: dict[int, dict[str, Any]] = {6: best_ppo_kpi}
+        best_sc = _score(best_kpi)
+        snapshots: dict[int, dict[str, Any]] = {6: best_kpi}
 
+        max_budget = max(PPO_BUDGETS)
+        checkpoint_set = set(PPO_BUDGETS)
+        model = self._get_model("ppo_v3", agent_seed)
+        phys_failed = np.array([s == "failed" for s in cell_states], dtype=bool)
+        env = SonCompensationEnvV3([bank], max_steps=5, reward="b")
+
+        # Seed torch deterministically for reproducible stochastic rollouts
+        torch.manual_seed(int(layout_seed) * 1000 + int(agent_seed))
+        evals_done = 6
+        while evals_done < max_budget:
+            obs, _ = env.reset(
+                options={
+                    "bank_idx": 0,
+                    "failed_mask": control_mask,
+                    "physical_failed_mask": phys_failed,
+                }
+            )
+            for _ in range(env.max_steps):
+                if evals_done >= max_budget:
+                    break
+                action, _ = model.predict(obs, deterministic=False)
+                obs, _, _, _, _ = env.step(action)
+                step_kpi = _eval_with_faults(bank, env.tilts, env.powers, cell_states, partial_drop_db)
+                evals_done += 1
+                sc = _score(step_kpi)
+                if sc < best_sc:
+                    best_sc = sc
+                    best_kpi = step_kpi
+                if evals_done in checkpoint_set:
+                    snapshots[evals_done] = best_kpi
+
+        result = (snapshots, trace, best_step)
+        self._search_cache.set(cache_key, result)
+        return result
+
+    def _run_sa_from_warmstart(
+        self,
+        bank: dict[float, np.ndarray],
+        control_mask: np.ndarray,
+        cell_states: list[str],
+        partial_drop_db: float,
+        init_kpi: dict[str, Any],
+        extra_budget: int,
+        seed: int,
+        extra_checkpoints: set[int] | None = None,
+    ) -> tuple[dict[str, Any], dict[int, dict[str, Any]]]:
+        """Run simulated annealing from ``init_kpi`` for ``extra_budget`` evaluations."""
         healthy = np.where(~control_mask)[0]
-        if len(healthy) == 0:
-            for b in HYBRID_BUDGETS:
-                snapshots[b] = best_ppo_kpi
-            self._search_cache.set(cache_key, snapshots)
-            return snapshots
-
-        max_extra = max(HYBRID_EXTRA_BUDGETS)
-        extra_set = set(HYBRID_EXTRA_BUDGETS)
-        rng = np.random.default_rng(layout_seed + int(agent_seed))
-
-        cur_tilts = np.asarray(best_ppo_kpi["tilts"], dtype=np.float32).copy()
-        cur_powers = _apply_physical_faults(best_ppo_kpi["powers"], cell_states, partial_drop_db)
+        cur_tilts = np.asarray(init_kpi["tilts"], dtype=np.float32).copy()
+        cur_powers = _apply_physical_faults(init_kpi["powers"], cell_states, partial_drop_db)
         cur_kpi = compute_kpis(mix_gain_bank(bank, cur_tilts), cur_tilts, cur_powers)
         best_kpi = cur_kpi
         best_sc = _score(cur_kpi)
+        snaps: dict[int, dict[str, Any]] = {}
+        if len(healthy) == 0:
+            for c in extra_checkpoints or ():
+                snaps[6 + c] = best_kpi
+            return best_kpi, snaps
 
+        rng = np.random.default_rng(seed)
         t0, t_end = 1.0, 0.01
-        for step in range(2, max_extra + 1):
-            temp = t0 * (t_end / t0) ** ((step - 1) / max(max_extra - 1, 1))
+        for step in range(2, extra_budget + 1):
+            temp = t0 * (t_end / t0) ** ((step - 1) / max(extra_budget - 1, 1))
             j = int(healthy[rng.integers(0, len(healthy))])
             cand_tilts = cur_tilts.copy()
             cand_powers = cur_powers.copy()
@@ -720,8 +776,68 @@ class SonGuiEngine:
             if sc < best_sc:
                 best_sc = sc
                 best_kpi = kpi
-            if step in extra_set:
-                snapshots[6 + step] = best_kpi
+            if extra_checkpoints and step in extra_checkpoints:
+                snaps[6 + step] = best_kpi
+        return best_kpi, snaps
+
+    def _run_hybrid_checkpoints(
+        self,
+        layout_seed: int,
+        agent_seed: int,
+        bank: dict[float, np.ndarray],
+        control_mask: np.ndarray,
+        cell_states: list[str],
+        partial_drop_db: float,
+        ue_density_pct: int,
+    ) -> dict[int, dict[str, Any]]:
+        """Run PPO v3 + SA up to 1,030 total evals, caching every slider stop.
+
+        Budgets 6..206 preserve the exact frozen Phase R 200-step SA cooling schedule;
+        budgets 506 (6+500) and 1030 (6+1024) run with their matching cooling horizons.
+        """
+        cache_key = (
+            "hybrid_v2",
+            layout_seed,
+            ue_density_pct,
+            tuple(cell_states),
+            tuple(bool(x) for x in control_mask),
+            float(partial_drop_db),
+            agent_seed,
+        )
+        cached = self._search_cache.get(cache_key)
+        if cached is not None:
+            return cached
+
+        best_ppo_kpi, _, _, _ = self._run_ppo_v3_rollout(
+            agent_seed, bank, control_mask, cell_states, partial_drop_db, selected_step=None
+        )
+        snapshots: dict[int, dict[str, Any]] = {6: best_ppo_kpi}
+
+        # Exact frozen Phase R 200-step horizon for 26, 51, 96, 206
+        _, base_snaps = self._run_sa_from_warmstart(
+            bank,
+            control_mask,
+            cell_states,
+            partial_drop_db,
+            best_ppo_kpi,
+            extra_budget=max(HYBRID_BASE_EXTRA_BUDGETS),
+            seed=layout_seed + int(agent_seed),
+            extra_checkpoints=set(HYBRID_BASE_EXTRA_BUDGETS),
+        )
+        snapshots.update(base_snaps)
+
+        # Extended horizons: 506 (6+500) and 1030 (6+1024) with dedicated cooling schedules
+        for total_b, extra_b in HYBRID_EXTENDED_EXTRA.items():
+            ext_best, _ = self._run_sa_from_warmstart(
+                bank,
+                control_mask,
+                cell_states,
+                partial_drop_db,
+                best_ppo_kpi,
+                extra_budget=extra_b,
+                seed=layout_seed + int(agent_seed),
+            )
+            snapshots[total_b] = ext_best
 
         self._search_cache.set(cache_key, snapshots)
         return snapshots
@@ -836,6 +952,7 @@ class SonGuiEngine:
         cell_states: list[str],
         model_id: str,
         agent_seed: int = 42,
+        ppo_budget: int = 6,
         hybrid_budget: int = 206,
         partial_drop_db: float = 20.0,
         manual_tilts: list[float] | None = None,
@@ -884,6 +1001,7 @@ class SonGuiEngine:
         t0 = time.perf_counter()
         ppo_trace: list[dict[str, Any]] | None = None
         ppo_best_step: int | None = None
+        ppo_curve: list[dict[str, Any]] | None = None
         hybrid_curve: list[dict[str, Any]] | None = None
         n_evals = 1
 
@@ -929,14 +1047,38 @@ class SonGuiEngine:
                 model_id, agent_seed, bank, active_control_mask, cell_states, partial_drop_db
             )
         elif model_id == "ppo_v3":
-            kpi_after, ppo_trace, ppo_best_step, n_evals = self._run_ppo_v3_rollout(
-                agent_seed,
-                bank,
-                active_control_mask,
-                cell_states,
-                partial_drop_db,
-                selected_step=ppo_step,
-            )
+            if ppo_budget not in PPO_BUDGETS:
+                ppo_budget = min(PPO_BUDGETS, key=lambda b: abs(b - ppo_budget))
+            if ppo_budget == 6 and ppo_step is not None:
+                kpi_after, ppo_trace, ppo_best_step, n_evals = self._run_ppo_v3_rollout(
+                    agent_seed,
+                    bank,
+                    active_control_mask,
+                    cell_states,
+                    partial_drop_db,
+                    selected_step=ppo_step,
+                )
+            else:
+                snaps, ppo_trace, ppo_best_step = self._run_ppo_v3_budget_checkpoints(
+                    layout_seed,
+                    agent_seed,
+                    bank,
+                    active_control_mask,
+                    cell_states,
+                    partial_drop_db,
+                    ue_density_pct=ue_density_pct,
+                )
+                kpi_after = snaps[ppo_budget]
+                n_evals = int(ppo_budget)
+                ppo_curve = [
+                    {
+                        "budget": int(b),
+                        "qos_outage_pct": round(float(snaps[b]["qos_outage_pct"]), 2),
+                        "mean_sinr_db": round(float(snaps[b]["mean_sinr_db"]), 2),
+                        "throughput_mbps": round(float(snaps[b]["throughput_mbps"]), 2),
+                    }
+                    for b in PPO_BUDGETS
+                ]
         elif model_id == "hybrid":
             if hybrid_budget not in HYBRID_BUDGETS:
                 hybrid_budget = min(HYBRID_BUDGETS, key=lambda b: abs(b - hybrid_budget))
@@ -1084,8 +1226,9 @@ class SonGuiEngine:
             "ue_density_pct": int(ue_density_pct),
             "model_id": model_id,
             "agent_seed": int(agent_seed),
+            "ppo_budget": int(ppo_budget) if model_id == "ppo_v3" else None,
             "hybrid_budget": int(hybrid_budget) if model_id == "hybrid" else None,
-            "ppo_step": ppo_step if model_id == "ppo_v3" else None,
+            "ppo_step": ppo_step if (model_id == "ppo_v3" and ppo_budget == 6) else None,
             "ppo_best_step": ppo_best_step,
             "mask_source": mask_source,
             "partial_drop_db": float(partial_drop_db),
@@ -1103,6 +1246,7 @@ class SonGuiEngine:
             "cells": cells,
             "detector": detector_diag,
             "ppo_trace": ppo_trace,
+            "ppo_curve": ppo_curve,
             "hybrid_curve": hybrid_curve,
         }
 

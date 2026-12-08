@@ -27,7 +27,8 @@ def test_meta_contains_layouts_and_all_models() -> None:
     meta = r.json()
     assert len(meta["sites"]) == 3
     assert len(meta["cell_names"]) == 9
-    assert meta["hybrid_budgets"] == [6, 26, 51, 96, 206]
+    assert meta["ppo_budgets"] == [6, 26, 51, 101, 200]
+    assert meta["hybrid_budgets"] == [6, 26, 51, 96, 206, 506, 1030]
     assert meta["detector_v3_available"] is True
 
     model_ids = {m["id"] for m in meta["models"]}
@@ -86,10 +87,11 @@ def test_all_models_run_on_single_cell_outage(model_id: str) -> None:
     assert len(data["detector"]["pred_classes"]) == 9
     if model_id == "hybrid":
         assert data["n_evaluations"] == 96
-        assert len(data["hybrid_curve"]) == 5
+        assert len(data["hybrid_curve"]) == 7
     if model_id == "ppo_v3":
         assert data["n_evaluations"] == 6
         assert len(data["ppo_trace"]) == 6
+        assert len(data["ppo_curve"]) == 5
 
 
 def test_healthy_network_can_be_optimized_by_models_and_manual() -> None:
@@ -191,3 +193,43 @@ def test_benchmarks_and_figures_endpoints() -> None:
     # Reject non-png or traversal attempts
     r_bad = client.get("/api/figures/not_a_png.txt")
     assert r_bad.status_code == 400
+
+
+def test_extended_ppo_200_and_hybrid_1030_budgets() -> None:
+    cell_states = ["healthy"] * 9
+    cell_states[1] = "failed"
+
+    r_ppo200 = client.post(
+        "/api/simulate",
+        json={
+            "layout_seed": 201,
+            "cell_states": cell_states,
+            "model_id": "ppo_v3",
+            "agent_seed": 42,
+            "ppo_budget": 200,
+        },
+    )
+    assert r_ppo200.status_code == 200
+    dp = r_ppo200.json()
+    assert dp["n_evaluations"] == 200
+    assert dp["ppo_budget"] == 200
+    p_map = {pt["budget"]: pt["qos_outage_pct"] for pt in dp["ppo_curve"]}
+    assert p_map[200] <= p_map[6]
+
+    r_hyb1030 = client.post(
+        "/api/simulate",
+        json={
+            "layout_seed": 201,
+            "cell_states": cell_states,
+            "model_id": "hybrid",
+            "agent_seed": 42,
+            "hybrid_budget": 1030,
+        },
+    )
+    assert r_hyb1030.status_code == 200
+    dh = r_hyb1030.json()
+    assert dh["n_evaluations"] == 1030
+    assert dh["hybrid_budget"] == 1030
+    h_map = {pt["budget"]: pt["qos_outage_pct"] for pt in dh["hybrid_curve"]}
+    assert set(h_map.keys()) == {6, 26, 51, 96, 206, 506, 1030}
+    assert h_map[1030] <= h_map[6]
