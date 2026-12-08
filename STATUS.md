@@ -3,7 +3,14 @@
 ## Current owner / last agent: OpenCode-DeepSeek, 2026-12-07 22:25
 
 ## NEXT ACTION
-Phase N1/N2: create `src/son/envs_v3.py` (MultiDiscrete tilts/powers + rich observation) without editing `src/son/envs.py`, add `tests/test_env_v3.py` with `check_env`, and use validation layouts `401–403` only.
+Phase N3/N4: run `scripts/train_v3_sweep.py` (rewards a/b/c, 200k steps, val layouts) → pick reward
+by validation QoS, then `scripts/train_v3_all.py` (5 seeds × 500k) → `val_sweep_ppo_v3.csv`,
+hybrid curve and learning curve. Never touch layouts 201–203.
+
+## Phase N plan (3 lines, written before coding)
+1. `src/son/envs_v3.py`: `MultiDiscrete([5]*9+[6]*9)` actions, 83-dim rich observation, reward variants a/b/c, best-of-episode tracking; `tests/test_env_v3.py` uses `check_env`.
+2. Train on 21 train layouts with PPO (`DummyVecEnv`, 8 envs, n_steps=1024, batch 256, ent 0.01, linear LR 3e-4); select reward on validation 401–403 only.
+3. Evaluate last-step vs best-of-5, then hybrid (PPO best-of-5 warm start + simulated annealing, totals 26/51/96/206 evaluations) on validation; write `val_sweep_*.csv`, `budget_curve_hybrid_val.csv`, figures.
 
 ## Phase table
 | Phase | Status | Artifact paths | Key numbers / notes |
