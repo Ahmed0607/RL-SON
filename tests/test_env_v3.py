@@ -4,7 +4,14 @@ import numpy as np
 import pytest
 from stable_baselines3.common.env_checker import check_env
 
-from son.config import CLEAN_GAIN_BANK_PATH, DATA_DIR, NUM_CELLS
+from son.config import (
+    CLEAN_GAIN_BANK_PATH,
+    DATA_DIR,
+    NUM_CELLS,
+    POWER_MAX_DBM,
+    POWER_MIN_DBM,
+    TILT_LEVELS,
+)
 from son.envs_v3 import OBS_DIM_V3, POWER_LEVELS_V3, REWARD_OPTIONS, SonCompensationEnvV3
 from son.gain_bank import load_gain_bank
 
@@ -126,3 +133,55 @@ def test_validation_banks_load_and_run(bank):
         for _ in range(env.max_steps):
             obs, _, _, truncated, _ = env.step(env.action_space.sample())
         assert truncated and obs.shape == (OBS_DIM_V3,)
+
+
+# ----------------------------------------------------------------- Phase Q modes
+def test_continuous_action_mode_passes_check_env(bank):
+    from gymnasium import spaces
+
+    env = SonCompensationEnvV3([bank], action_mode="continuous")
+    check_env(env, warn=True)
+    assert isinstance(env.action_space, spaces.Box)
+    assert env.action_space.shape == (2 * NUM_CELLS,)
+
+
+def test_v2_observation_mode_passes_check_env(bank):
+    from son.envs_v3 import OBS_DIM_V2_COMPAT
+
+    env = SonCompensationEnvV3([bank], obs_mode="v2")
+    check_env(env, warn=True)
+    assert env.observation_space.shape == (OBS_DIM_V2_COMPAT,)
+    obs, _ = env.reset(seed=13, options={"cell_idx": 4})
+    assert obs.shape == (OBS_DIM_V2_COMPAT,)
+    assert np.isclose(np.sum(obs[:NUM_CELLS]), 1.0)
+    # v2 observation: failed-cell power sentinel lives in the third block
+    assert obs[NUM_CELLS * 2 + 4] == -1.0
+
+
+def test_continuous_and_discrete_actions_agree(bank):
+    """A continuous action at a discrete grid point must reproduce it exactly."""
+    discrete = np.array([2] * NUM_CELLS + [3] * NUM_CELLS)
+    continuous = np.concatenate(
+        [
+            discrete[:NUM_CELLS] / (len(TILT_LEVELS) - 1) * 2.0 - 1.0,
+            np.array(
+                [
+                    (POWER_LEVELS_V3[i] - POWER_MIN_DBM)
+                    / (POWER_MAX_DBM - POWER_MIN_DBM)
+                    * 2.0
+                    - 1.0
+                    for i in discrete[NUM_CELLS:]
+                ]
+            ),
+        ]
+    ).astype(np.float32)
+
+    env_d = SonCompensationEnvV3([bank])
+    env_c = SonCompensationEnvV3([bank], action_mode="continuous")
+    env_d.reset(seed=21, options={"cell_idx": 0})
+    env_c.reset(seed=21, options={"cell_idx": 0})
+    env_d.step(discrete)
+    env_c.step(continuous)
+    assert np.allclose(env_d.tilts, env_c.tilts)
+    assert np.allclose(env_d.powers, env_c.powers)
+

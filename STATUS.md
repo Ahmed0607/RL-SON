@@ -10,6 +10,14 @@ Phase Q: ablation study on validation layouts 401–403 with 3 seeds × 200k ste
 2. Train on 21 train layouts with PPO (`DummyVecEnv`, 8 envs, n_steps=1024, batch 256, ent 0.01, linear LR 3e-4); select reward on validation 401–403 only.
 3. Evaluate last-step vs best-of-5, then hybrid (PPO best-of-5 warm start + simulated annealing, totals 26/51/96/206 evaluations) on validation; write `val_sweep_*.csv`, `budget_curve_hybrid_val.csv`, figures.
 
+## Phase Q plan (3 lines, written before coding)
+1. Extend `SonCompensationEnvV3` with `action_mode=discrete|continuous` and `obs_mode=rich|v2` so every arm changes exactly one factor; keep reward a/b/c as-is.
+2. Train 7 arms x 3 seeds (42, 101, 202) x 200k steps on CPU, 5 parallel processes x 2 threads: reference (discrete/rich/b/21 layouts), continuous actions, old 36-dim obs, reward a, reward c, 1 layout, 5 layouts.
+3. Evaluate only validation layouts 401-403, report last-step vs best-of-5 (paired, no retraining), write `results/tables/ablation_val.csv`, `results/figures/ablation.png`, interpretation in `docs/results.md`. BC arm is optional and only if time allows.
+
+## Phase Q timing decision
+One reference 200k run measured at **14.8 min** (2 threads, 21 layouts). 21 runs at 5 parallel processes ≈ 60-75 min, so the planned 3 seeds x 200k fits without reducing steps or seeds. No change to the requested budget.
+
 ## Phase table
 | Phase | Status | Artifact paths | Key numbers / notes |
 |---|---|---|---|

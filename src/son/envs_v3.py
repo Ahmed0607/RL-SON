@@ -46,11 +46,23 @@ POWER_LEVELS_V3 = (34.0, 37.0, 40.0, 43.0, 46.0, 48.0)
 # Number of observation features: 7 per-cell blocks of 9 + 2 scalars + 18 action dims.
 OBS_DIM_V3 = 7 * NUM_CELLS + 2 + 2 * NUM_CELLS
 
+# Phase Q ablation: the old v2 observation has four 9-dim blocks.
+OBS_DIM_V2_COMPAT = 4 * NUM_CELLS
+
 REWARD_OPTIONS = ("a", "b", "c")
+ACTION_MODES = ("discrete", "continuous")
+OBS_MODES = ("rich", "v2")
 
 
 def _build_action_space(num_cells: int = NUM_CELLS) -> spaces.MultiDiscrete:
     return spaces.MultiDiscrete([len(TILT_LEVELS)] * num_cells + [len(POWER_LEVELS_V3)] * num_cells)
+
+
+def _build_continuous_action_space(num_cells: int = NUM_CELLS) -> spaces.Box:
+    """Same 18-dim continuous action space as the frozen v2 env."""
+    return spaces.Box(
+        low=-1.0, high=1.0, shape=(2 * num_cells,), dtype=np.float32
+    )
 
 
 class SonCompensationEnvV3(gym.Env):
@@ -67,6 +79,10 @@ class SonCompensationEnvV3(gym.Env):
         double_outage_prob: Probability that a sampled outage is two distinct cells.
         start_tilt_deg: Initial tilt for every cell (Phase P stress option).
         start_power_dbm: Initial power for every cell (Phase P stress option).
+        action_mode: ``"discrete"`` (the chosen Phase N setup) or
+            ``"continuous"`` (18-dim Box, the Phase Q action-space ablation).
+        obs_mode: ``"rich"`` (83-dim Phase N observation) or ``"v2"`` (the
+            original 36-dim observation, Phase Q observation ablation).
     """
 
     metadata = {"render_modes": []}
@@ -80,10 +96,16 @@ class SonCompensationEnvV3(gym.Env):
         double_outage_prob: float = 0.0,
         start_tilt_deg: float = DEFAULT_TILT_DEG,
         start_power_dbm: float = DEFAULT_POWER_DBM,
+        action_mode: str = "discrete",
+        obs_mode: str = "rich",
     ) -> None:
         super().__init__()
         if reward not in REWARD_OPTIONS:
             raise ValueError(f"reward must be one of {REWARD_OPTIONS}, got {reward!r}")
+        if action_mode not in ACTION_MODES:
+            raise ValueError(f"action_mode must be one of {ACTION_MODES}, got {action_mode!r}")
+        if obs_mode not in OBS_MODES:
+            raise ValueError(f"obs_mode must be one of {OBS_MODES}, got {obs_mode!r}")
         if isinstance(gain_banks, Mapping):
             self.gain_banks = [dict(gain_banks)]
         else:
@@ -98,13 +120,19 @@ class SonCompensationEnvV3(gym.Env):
         self.double_outage_prob = float(double_outage_prob)
         self.start_tilt_deg = float(start_tilt_deg)
         self.start_power_dbm = float(start_power_dbm)
+        self.action_mode = action_mode
+        self.obs_mode = obs_mode
 
         self.tilt_levels = np.asarray(TILT_LEVELS, dtype=np.float32)
         self.power_levels = np.asarray(POWER_LEVELS_V3, dtype=np.float32)
 
-        self.action_space = _build_action_space(self.num_cells)
+        if self.action_mode == "continuous":
+            self.action_space = _build_continuous_action_space(self.num_cells)
+        else:
+            self.action_space = _build_action_space(self.num_cells)
+        obs_dim = OBS_DIM_V3 if self.obs_mode == "rich" else OBS_DIM_V2_COMPAT
         self.observation_space = spaces.Box(
-            low=-1.0, high=1.0, shape=(OBS_DIM_V3,), dtype=np.float32
+            low=-1.0, high=1.0, shape=(obs_dim,), dtype=np.float32
         )
 
         self.active_bank_idx = 0
@@ -150,6 +178,22 @@ class SonCompensationEnvV3(gym.Env):
     def _get_obs(self, kpi: dict[str, Any]) -> np.ndarray:
         n_ues = max(int(kpi["sinr_db"].size), 1)
         mask_f = self.failed_mask.astype(np.float32)
+
+        if self.obs_mode == "v2":
+            # Original 36-dim observation from ``son.envs.SonCompensationEnv``.
+            tilts_v2 = np.clip(self.tilts / 20.0, 0.0, 1.0).astype(np.float32)
+            powers_v2 = np.where(
+                self.failed_mask,
+                -1.0,
+                np.clip(
+                    (self.powers - POWER_MIN_DBM) / (POWER_MAX_DBM - POWER_MIN_DBM), 0.0, 1.0
+                ),
+            ).astype(np.float32)
+            qos_v2 = np.clip(kpi["cell_qos_ratios"], 0.0, 1.0).astype(np.float32)
+            return np.clip(
+                np.concatenate([mask_f, tilts_v2, powers_v2, qos_v2]), -1.0, 1.0
+            ).astype(np.float32)
+
         tilt_norm = np.clip(self.tilts / float(self.tilt_levels[-1]), 0.0, 1.0)
         power_norm = np.where(
             self.failed_mask,
@@ -333,16 +377,36 @@ class SonCompensationEnvV3(gym.Env):
         self, action: np.ndarray
     ) -> tuple[np.ndarray, float, bool, bool, dict[str, Any]]:
         self.step_count += 1
-        act = np.asarray(action).astype(np.int64).reshape(-1)
-        if act.shape != (2 * self.num_cells,):
-            raise ValueError(f"action must have shape ({2 * self.num_cells},), got {act.shape}")
-
-        tilt_idx = np.clip(act[: self.num_cells], 0, len(self.tilt_levels) - 1)
-        power_idx = np.clip(act[self.num_cells :], 0, len(self.power_levels) - 1)
+        if self.action_mode == "continuous":
+            act = np.clip(np.asarray(action, dtype=np.float32), -1.0, 1.0).reshape(-1)
+            if act.shape != (2 * self.num_cells,):
+                raise ValueError(
+                    f"action must have shape ({2 * self.num_cells},), got {act.shape}"
+                )
+            tilt_idx = np.round(
+                (act[: self.num_cells] + 1.0) / 2.0 * (len(self.tilt_levels) - 1)
+            ).astype(np.int64)
+            new_tilts = self.tilt_levels[tilt_idx]
+            new_powers = POWER_MIN_DBM + (act[self.num_cells :] + 1.0) / 2.0 * (
+                POWER_MAX_DBM - POWER_MIN_DBM
+            )
+            power_idx = np.argmin(
+                np.abs(new_powers[:, None] - self.power_levels[None, :]), axis=1
+            ).astype(np.int64)
+        else:
+            act = np.asarray(action).astype(np.int64).reshape(-1)
+            if act.shape != (2 * self.num_cells,):
+                raise ValueError(
+                    f"action must have shape ({2 * self.num_cells},), got {act.shape}"
+                )
+            tilt_idx = np.clip(act[: self.num_cells], 0, len(self.tilt_levels) - 1)
+            power_idx = np.clip(act[self.num_cells :], 0, len(self.power_levels) - 1)
+            new_tilts = self.tilt_levels[tilt_idx]
+            new_powers = self.power_levels[power_idx]
 
         healthy = ~self.failed_mask
-        self.tilts = np.where(healthy, self.tilt_levels[tilt_idx], self.tilts).astype(np.float32)
-        self.powers = np.where(healthy, self.power_levels[power_idx], self.powers).astype(np.float32)
+        self.tilts = np.where(healthy, new_tilts, self.tilts).astype(np.float32)
+        self.powers = np.where(healthy, new_powers, self.powers).astype(np.float32)
         # Cells that are physically down stay down even if the controller missed them.
         self.powers[self.physical_mask] = FAILED_POWER_DBM
 
@@ -386,4 +450,12 @@ class SonCompensationEnvV3(gym.Env):
         }
 
 
-__all__ = ["SonCompensationEnvV3", "POWER_LEVELS_V3", "OBS_DIM_V3", "REWARD_OPTIONS"]
+__all__ = [
+    "SonCompensationEnvV3",
+    "POWER_LEVELS_V3",
+    "OBS_DIM_V3",
+    "OBS_DIM_V2_COMPAT",
+    "REWARD_OPTIONS",
+    "ACTION_MODES",
+    "OBS_MODES",
+]

@@ -46,12 +46,21 @@ def linear_schedule(initial_value: float):
     return func
 
 
-def _make_env(bank_list, reward: str, double_outage_prob: float, monitor_path: Path | None = None):
+def _make_env(
+    bank_list,
+    reward: str,
+    double_outage_prob: float,
+    monitor_path: Path | None = None,
+    action_mode: str = "discrete",
+    obs_mode: str = "rich",
+):
     def _init():
         env = SonCompensationEnvV3(
             bank_list,
             reward=reward,
             double_outage_prob=double_outage_prob,
+            action_mode=action_mode,
+            obs_mode=obs_mode,
         )
         if monitor_path is not None:
             from stable_baselines3.common.monitor import Monitor
@@ -77,6 +86,8 @@ def train_v3(
     ent_coef: float = 0.01,
     double_outage_prob: float = 0.0,
     run_tag: str = "",
+    action_mode: str = "discrete",
+    obs_mode: str = "rich",
 ) -> tuple[Path, Path]:
     """Train one PPO v3 model on CPU, log Monitor episodes, save the model."""
     from stable_baselines3 import PPO
@@ -106,6 +117,8 @@ def train_v3(
         "total_timesteps": int(steps),
         "train_bank_seeds": [int(s) for s in train_seeds],
         "reward": reward,
+        "action_mode": action_mode,
+        "obs_mode": obs_mode,
         "n_envs": int(n_envs),
         "net_arch": [int(x) for x in net_arch],
         "learning_rate": float(learning_rate),
@@ -122,7 +135,14 @@ def train_v3(
     # One Monitor on the first env is enough for the learning curve.
     monitor_csv = run_dir / "monitor.csv"
     env_fns = [
-        _make_env(train_banks, reward, double_outage_prob, monitor_csv if i == 0 else None)
+        _make_env(
+            train_banks,
+            reward,
+            double_outage_prob,
+            monitor_csv if i == 0 else None,
+            action_mode=action_mode,
+            obs_mode=obs_mode,
+        )
         for i in range(int(n_envs))
     ]
     vec_env = DummyVecEnv(env_fns)
@@ -190,6 +210,11 @@ def main() -> None:
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--steps", type=int, default=DEFAULT_STEPS_V3)
     parser.add_argument("--reward", choices=list(REWARD_OPTIONS), default="a")
+    parser.add_argument("--action-mode", choices=["discrete", "continuous"], default="discrete")
+    parser.add_argument("--obs-mode", choices=["rich", "v2"], default="rich")
+    parser.add_argument(
+        "--train-seeds", type=int, nargs="+", default=list(TRAIN_SEEDS_V3)
+    )
     parser.add_argument("--n-envs", type=int, default=DEFAULT_N_ENVS)
     parser.add_argument("--threads", type=int, default=2, help="Torch/OpenMP CPU threads.")
     parser.add_argument("--double-outage-prob", type=float, default=0.0)
@@ -208,11 +233,14 @@ def main() -> None:
         seed=args.seed,
         steps=args.steps,
         reward=args.reward,
+        train_seeds=args.train_seeds,
         out_path=args.out,
         force=args.force,
         n_envs=args.n_envs,
         double_outage_prob=args.double_outage_prob,
         run_tag=args.run_tag,
+        action_mode=args.action_mode,
+        obs_mode=args.obs_mode,
     )
 
 

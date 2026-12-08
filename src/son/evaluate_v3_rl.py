@@ -39,6 +39,8 @@ def rollout_v3(
     ue_indices: np.ndarray | None = None,
     physical_failed_mask: np.ndarray | None = None,
     deterministic: bool = True,
+    action_mode: str = "discrete",
+    obs_mode: str = "rich",
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Run one deterministic PPO v3 episode.
 
@@ -52,6 +54,8 @@ def rollout_v3(
         reward=reward,
         start_tilt_deg=start_tilt_deg,
         start_power_dbm=start_power_dbm,
+        action_mode=action_mode,
+        obs_mode=obs_mode,
     )
     obs, _ = env.reset(
         options={
@@ -82,6 +86,8 @@ def evaluate_models_on_split(
     start_tilt_deg: float = DEFAULT_TILT_DEG,
     start_power_dbm: float = DEFAULT_POWER_DBM,
     ue_fraction: float | None = None,
+    action_mode: str = "discrete",
+    obs_mode: str = "rich",
 ) -> pd.DataFrame:
     """Evaluate each model on every scenario of every layout in ``split_seeds``."""
     scenarios = build_outage_scenarios()
@@ -98,6 +104,8 @@ def evaluate_models_on_split(
                     start_tilt_deg=start_tilt_deg,
                     start_power_dbm=start_power_dbm,
                     ue_fraction=ue_fraction,
+                    action_mode=action_mode,
+                    obs_mode=obs_mode,
                 )
                 for method, kpi in (("ppo_v3_last", last), ("ppo_v3_best5", best["kpi"])):
                     row = {

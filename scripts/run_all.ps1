@@ -6,7 +6,8 @@ Pass -IncludeSacV3 to also run the optional SAC v3 sweep and comparison.
 #>
 param(
     [switch]$Force,
-    [switch]$IncludeSacV3
+    [switch]$IncludeSacV3,
+    [switch]$IncludeAblation
 )
 
 $ErrorActionPreference = "Stop"
@@ -45,6 +46,12 @@ if ($IncludeSacV3) {
     & $py scripts\train_sac_all.py --steps 150000 --threads 2 @forceFlag
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     & $py -m son.evaluate_v3 @forceFlag
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+}
+
+if ($IncludeAblation) {
+    Write-Host "=== 8. Optional Phase Q ablation on validation layouts (401-403) ===" -ForegroundColor Cyan
+    & $py scripts\run_ablation.py --steps 200000 --workers 5 --threads 2 @forceFlag
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 }
 
